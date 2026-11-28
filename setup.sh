@@ -693,7 +693,7 @@ show_server_settings_menu() {
 }
 
 run_menu_action_and_pause() {
-    "$@" || return 1
+    "$@" || true
     read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1
 }
 
@@ -856,14 +856,10 @@ main() {
             2) remnanode_settings_menu || continue ;;
             3) selfsteal_settings_menu || continue ;;
             4)
-                if install_all; then
-                    read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1
-                fi
+                run_menu_action_and_pause install_all || return 1
                 ;;
             5)
-                if selective_install; then
-                    read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1
-                fi
+                run_menu_action_and_pause selective_install || return 1
                 ;;
             6)
                 self_update_script --restart-menu || true

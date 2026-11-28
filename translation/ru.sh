@@ -132,9 +132,9 @@ translate_ru() {
         caddy_service_stop_failed) echo "Не удалось остановить системный Caddy; его состояние восстановлено." ;;
         caddy_compose_start_failed) echo "Не удалось запустить Caddy/NGINX Compose-стек." ;;
         caddy_http_smoke_failed) echo "Для одного из доменов не прошёл тест HTTP-редиректа." ;;
-        caddy_listener_check_failed) echo "Caddy не слушает 127.0.0.1:9443 или NGINX не слушает TCP/443." ;;
+        caddy_listener_check_failed) echo "Caddy не слушает loopback-порт из Caddyfile или NGINX не слушает TCP/443." ;;
         caddy_rollback_failed) echo "Автоматический откат служб не удался; проверьте контейнеры вручную." ;;
-        caddy_started) echo "Caddy и NGINX работают; проверены TCP/443, loopback/9443 и HTTP-редиректы обоих доменов." ;;
+        caddy_started) echo "Caddy и NGINX работают; проверены порты и HTTP-редиректы обоих доменов." ;;
         remnanode_title) echo "Установка RemnaNode через Docker Compose" ;;
         remnanode_docker_required) echo "Для установки нужен Docker Compose v2 (пункт 14)." ;;
         remnanode_docker_daemon_required) echo "Демон Docker не запущен или недоступен." ;;
@@ -154,7 +154,7 @@ translate_ru() {
         remnanode_node_port_prompt) echo "TCP-порт RemnaNode (например, 2222):" ;;
         remnanode_node_port_invalid) echo "Введите номер TCP-порта от 1 до 65535." ;;
         remnanode_secret_prompt) echo "Вставьте SECRET_KEY из панели (base64; ввод скрыт):" ;;
-        remnanode_secret_invalid) echo "SECRET_KEY должен быть корректной base64-строкой." ;;
+        remnanode_secret_invalid) echo "Нужен полный SECRET_KEY из настроек ноды в панели Remnawave." ;;
         remnanode_compose_invalid) echo "Docker Compose отклонил конфигурацию RemnaNode." ;;
         remnanode_image_pull_failed) echo "Не удалось загрузить образ RemnaNode." ;;
         remnanode_firewall_rule_failed) echo "Не удалось добавить ограниченное правило UFW для панели Remnawave." ;;
@@ -332,7 +332,7 @@ translate_ru() {
         selfsteal_raw_domain_label) echo "Домен RAW:" ;;
         selfsteal_xhttp_domain_label) echo "Домен XHTTP:" ;;
         selfsteal_ports_label) echo "Порты:" ;;
-        selfsteal_ports_value) echo "NGINX 443/tcp; Caddy 127.0.0.1:9443; HTTP 80/tcp" ;;
+        selfsteal_ports_value) echo "NGINX 443/tcp и 9443/tcp; HTTP 80/tcp" ;;
         selfsteal_domains_read_failed) echo "Не удалось определить текущие домены из nginx.conf." ;;
         selfsteal_domains_unchanged) echo "Домены не изменены." ;;
         selfsteal_domains_saved_stopped) echo "Домены сохранены; изменения применятся после запуска self-steal." ;;

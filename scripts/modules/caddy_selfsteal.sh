@@ -14,7 +14,7 @@ render_selfsteal_caddyfile() {
     cat <<EOF
 {
     http_port 80
-    https_port 9443
+    https_port 9444
 
     auto_https disable_redirects
 
@@ -75,6 +75,7 @@ stream {
 
     server {
         listen 0.0.0.0:443;
+        listen 0.0.0.0:9443;
 
         ssl_preread on;
         proxy_pass \$backend;
@@ -177,13 +178,9 @@ setup_caddy_selfsteal() {
     local container_name
     local container_ports
     local container_project
-    local http_status=""
-    local domain
     local system_caddy_active=0
     local system_caddy_enabled=0
     local container_running
-    local caddy_listener=""
-    local nginx_listener=""
     local -a conflicting_containers=()
     local -a stopped_containers=()
     local -A conflict_seen=()
@@ -261,7 +258,10 @@ setup_caddy_selfsteal() {
         info "$(t caddy_site_preserved)"
     fi
 
-    install -d -o root -g root -m 755 "$caddy_dir" "$nginx_dir" "$site_dir"
+    if ! install -d -o root -g root -m 755 "$caddy_dir" "$nginx_dir" "$site_dir"; then
+        error "$(t caddy_stage_failed)"
+        return 1
+    fi
     stage_dir="$(mktemp -d "$web_dir/.setup.XXXXXX")" || {
         error "$(t caddy_stage_failed)"
         return 1
@@ -338,7 +338,7 @@ setup_caddy_selfsteal() {
     fi
     if ! ufw allow 80/tcp comment 'self-steal: HTTP/ACME' ||
         ! ufw allow 443/tcp comment 'self-steal: NGINX' ||
-        ! ufw allow 9443/tcp comment 'self-steal: Caddy'; then
+        ! ufw allow 9443/tcp comment 'self-steal: NGINX'; then
         selfsteal_rollback_setup_config "$stage_dir" "${config_targets[@]}" || true
         error "$(t caddy_ufw_rules_failed)"
         return 1
@@ -393,34 +393,11 @@ setup_caddy_selfsteal() {
     fi
 
 
-    for container_name in caddy nginx; do
-        container_running="$(docker inspect --format '{{.State.Running}}' "$container_name" 2>/dev/null || true)"
-        if [[ "$container_running" != "true" ]]; then
-            selfsteal_restore_previous_services "$web_dir" "$system_caddy_active" "$system_caddy_enabled" "${stopped_containers[@]}"
-            selfsteal_rollback_setup_config "$stage_dir" "${config_targets[@]}" || true
-            error "$(t caddy_compose_start_failed)"
-            return 1
-        fi
-    done
-
-    caddy_listener="$(ss -lntH 'sport = :9443' 2>/dev/null || true)"
-    nginx_listener="$(ss -lntH 'sport = :443' 2>/dev/null || true)"
-    if [[ -z "$caddy_listener" || -z "$nginx_listener" ]]; then
+    if ! selfsteal_verify_running "$raw_domain" "$xhttp_domain"; then
         selfsteal_restore_previous_services "$web_dir" "$system_caddy_active" "$system_caddy_enabled" "${stopped_containers[@]}"
         selfsteal_rollback_setup_config "$stage_dir" "${config_targets[@]}" || true
-        error "$(t caddy_listener_check_failed)"
         return 1
     fi
-
-    for domain in "$raw_domain" "$xhttp_domain"; do
-        http_status="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 3 --max-time 5 -H "Host: $domain" http://127.0.0.1/ 2>/dev/null || true)"
-        if [[ "$http_status" != "301" ]]; then
-            selfsteal_restore_previous_services "$web_dir" "$system_caddy_active" "$system_caddy_enabled" "${stopped_containers[@]}"
-            selfsteal_rollback_setup_config "$stage_dir" "${config_targets[@]}" || true
-            error "$(t caddy_http_smoke_failed)"
-            return 1
-        fi
-    done
 
 
     log "$(t caddy_started)"
@@ -481,13 +458,18 @@ selfsteal_read_domains() {
     printf -v "$xhttp_variable" '%s' "$xhttp_value"
 }
 
+selfsteal_caddy_https_port() {
+    awk '$1 == "https_port" { print $2; exit }' "$REMNANODE_DIR/web/caddy/Caddyfile"
+}
 selfsteal_read_certificate() {
-    local domain="$1"
+    local domain="$1" port
+    port="$(selfsteal_caddy_https_port)" || return 1
+    is_valid_tcp_port "$port" || return 1
 
     command -v openssl >/dev/null 2>&1 || return 1
     command -v timeout >/dev/null 2>&1 || return 1
     timeout 1 openssl s_client \
-        -connect 127.0.0.1:9443 \
+        -connect "127.0.0.1:$port" \
         -servername "$domain" \
         -showcerts </dev/null 2>/dev/null |
         awk '
@@ -539,7 +521,7 @@ selfsteal_container_state_label() {
 }
 
 selfsteal_print_status() {
-    local state="${1:-}" raw_domain xhttp_domain caddy_state nginx_state
+    local state="${1:-}" raw_domain xhttp_domain caddy_state nginx_state port
 
     [[ -n "$state" ]] || state="$(selfsteal_service_state)"
     printf '  %s %s\n' "$(t selfsteal_state_label)" "$(t "selfsteal_state_${state}")"
@@ -549,6 +531,9 @@ selfsteal_print_status() {
     printf '  %s %s\n' "$(t selfsteal_raw_domain_label)" "${raw_domain:-$(t status_unknown)}"
     printf '  %s %s\n' "$(t selfsteal_xhttp_domain_label)" "${xhttp_domain:-$(t status_unknown)}"
     printf '  %s %s\n' "$(t selfsteal_ports_label)" "$(t selfsteal_ports_value)"
+    if port="$(selfsteal_caddy_https_port 2>/dev/null)" && is_valid_tcp_port "$port"; then
+        printf '  Caddy: 127.0.0.1:%s\n' "$port"
+    fi
 
     caddy_state="$(docker inspect --format '{{.State.Status}}' caddy 2>/dev/null || true)"
     nginx_state="$(docker inspect --format '{{.State.Status}}' nginx 2>/dev/null || true)"
@@ -625,30 +610,38 @@ selfsteal_validate_config() {
 }
 
 selfsteal_verify_running() {
-    local raw_domain xhttp_domain http_status domain container_name
-
-    for container_name in caddy nginx; do
-        if [[ "$(docker inspect --format '{{.State.Running}}' "$container_name" 2>/dev/null || true)" != "true" ]]; then
-            error "$(t caddy_compose_start_failed)"
-            return 1
-        fi
-    done
-    if [[ -z "$(ss -lntH 'sport = :9443' 2>/dev/null || true)" ||
-        -z "$(ss -lntH 'sport = :443' 2>/dev/null || true)" ]]; then
+    local raw_domain="${1:-}" xhttp_domain="${2:-}" port attempt domain http_status
+    local failure=caddy_listener_check_failed
+    port="$(selfsteal_caddy_https_port)" || return 1
+    if ! is_valid_tcp_port "$port"; then
         error "$(t caddy_listener_check_failed)"
         return 1
     fi
-
-    selfsteal_read_domains raw_domain xhttp_domain
-    for domain in "$raw_domain" "$xhttp_domain"; do
-        [[ -n "$domain" ]] || continue
-        http_status="$(curl -sS -o /dev/null -w '%{http_code}' \
-            --connect-timeout 3 --max-time 5 -H "Host: $domain" http://127.0.0.1/ 2>/dev/null || true)"
-        if [[ "$http_status" != "301" ]]; then
-            error "$(t caddy_http_smoke_failed)"
-            return 1
+    if (($# == 0)); then selfsteal_read_domains raw_domain xhttp_domain; fi
+    for ((attempt = 0; attempt < 10; attempt++)); do
+        if [[ "$(docker inspect --format '{{.State.Running}}' caddy 2>/dev/null || true)" != true ||
+              "$(docker inspect --format '{{.State.Running}}' nginx 2>/dev/null || true)" != true ]]; then
+            failure=caddy_compose_start_failed
+        elif [[ -z "$(ss -lntH "src 127.0.0.1 and sport = :$port" 2>/dev/null || true)" ||
+                -z "$(ss -lntH 'sport = :443' 2>/dev/null || true)" ]]; then
+            failure=caddy_listener_check_failed
+        else
+            failure=''
+            for domain in "$raw_domain" "$xhttp_domain"; do
+                [[ -n "$domain" ]] || continue
+                http_status="$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' \
+                    --connect-timeout 1 --max-time 1 -H "Host: $domain" http://127.0.0.1/ 2>/dev/null || true)"
+                if [[ "$http_status" != 301 ]]; then
+                    failure=caddy_http_smoke_failed
+                    break
+                fi
+            done
+            if [[ -z "$failure" ]]; then return 0; fi
         fi
+        if ((attempt < 9)); then sleep 1; fi
     done
+    error "$(t "$failure")"
+    return 1
 }
 
 selfsteal_change_domains() {

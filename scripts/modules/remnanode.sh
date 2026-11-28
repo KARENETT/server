@@ -4,7 +4,18 @@ is_valid_remnanode_secret() {
     local secret_key="${1:-}"
 
     [[ "$secret_key" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || return 1
-    printf '%s' "$secret_key" | base64 --decode >/dev/null 2>&1
+    printf '%s' "$secret_key" | python3 -c '
+import base64, json, sys
+try:
+    payload = json.loads(base64.b64decode(sys.stdin.buffer.read(), validate=True))
+    fields = ("caCertPem", "jwtPublicKey", "nodeCertPem", "nodeKeyPem")
+    valid = isinstance(payload, dict) and all(
+        isinstance(payload.get(field), str) and payload[field].strip() for field in fields
+    )
+except ValueError:
+    valid = False
+sys.exit(not valid)
+'
 }
 
 render_remnanode_compose() {
@@ -101,11 +112,12 @@ remnanode_rollback_panel_rule() {
 
 remnanode_restore_container() {
     local previous_container="$1"
-    local compose_file="$2"
-    local env_file="$3"
 
-    [[ -n "$previous_container" ]] || return 0
-    docker compose -p remnanode --project-directory "$REMNANODE_DIR" --env-file "$env_file" -f "$compose_file" rm -sf remnanode >/dev/null 2>&1 || true
+    if [[ -z "$previous_container" ]]; then
+        if [[ "$2" != remnanode ]]; then remnanode_compose rm -sf remnanode; fi
+        return
+    fi
+    remnanode_compose rm -sf remnanode >/dev/null 2>&1 || true
     docker rename "$previous_container" remnanode || return 1
     docker start remnanode >/dev/null || return 1
 }
@@ -269,12 +281,12 @@ setup_remnanode() {
     unset secret_key existing_secret
 
 
-    if ! docker compose -p remnanode --project-directory "$REMNANODE_DIR" --env-file "$env_file" -f "$compose_file" config --quiet; then
+    if ! remnanode_compose config --quiet; then
         remnanode_restore_setup_files "$stage_dir" "$compose_file" "$env_file" || true
         error "$(t remnanode_compose_invalid)"
         return 1
     fi
-    if ! docker compose -p remnanode --project-directory "$REMNANODE_DIR" --env-file "$env_file" -f "$compose_file" pull remnanode; then
+    if ! remnanode_compose pull remnanode; then
         remnanode_restore_setup_files "$stage_dir" "$compose_file" "$env_file" || true
         error "$(t remnanode_image_pull_failed)"
         return 1
@@ -313,8 +325,8 @@ setup_remnanode() {
 
 
 
-    if ! docker compose -p remnanode --project-directory "$REMNANODE_DIR" --env-file "$env_file" -f "$compose_file" up -d remnanode; then
-        remnanode_restore_container "$previous_container" "$compose_file" "$env_file" || warning "$(t remnanode_rollback_failed)"
+    if ! remnanode_compose up -d remnanode; then
+        remnanode_restore_container "$previous_container" "$existing_project" || warning "$(t remnanode_rollback_failed)"
         remnanode_rollback_panel_rule "$old_panel_ip" "$old_panel_port" "$panel_ip" "$node_port"
         remnanode_restore_setup_files "$stage_dir" "$compose_file" "$env_file" || true
         error "$(t remnanode_start_failed)"
@@ -332,7 +344,7 @@ setup_remnanode() {
         sleep 1
     done
     if [[ "$(docker inspect --format '{{.State.Running}}' remnanode 2>/dev/null || true)" != "true" || -z "$node_listener" ]]; then
-        remnanode_restore_container "$previous_container" "$compose_file" "$env_file" || warning "$(t remnanode_rollback_failed)"
+        remnanode_restore_container "$previous_container" "$existing_project" || warning "$(t remnanode_rollback_failed)"
         remnanode_rollback_panel_rule "$old_panel_ip" "$old_panel_port" "$panel_ip" "$node_port"
         remnanode_restore_setup_files "$stage_dir" "$compose_file" "$env_file" || true
         error "$(t remnanode_start_failed)"
@@ -352,7 +364,7 @@ setup_remnanode() {
     rm -rf -- "$stage_dir"
 }
 remnanode_compose() {
-    docker compose -p remnanode \
+    env -u NODE_PORT -u SECRET_KEY docker compose -p remnanode \
         --project-directory "$REMNANODE_DIR" \
         --env-file "$REMNANODE_DIR/.env" \
         -f "$REMNANODE_DIR/docker-compose.yml" "$@"
