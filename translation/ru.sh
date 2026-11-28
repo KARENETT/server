@@ -28,9 +28,8 @@ translate_ru() {
         opt_remnanode_settings) echo "Настройки RemnaNode" ;;
         opt_selfsteal_settings) echo "Настройки self-steal" ;;
         opt_back) echo "Назад в главное меню" ;;
-        choose_server_item) echo "Выберите настройку [0-20, 0 — назад]:" ;;
-        choose_remnanode_item) echo "Выберите действие [0-7, 0 — назад]:" ;;
-        choose_selfsteal_item) echo "Выберите действие [0-9, 0 — назад]:" ;;
+        choose_server_item) echo "Выберите настройку:" ;;
+        choose_remnanode_item|choose_selfsteal_item) echo "Выберите действие:" ;;
 
         opt_1) echo "Установить все настройки сервера автоматически" ;;
         opt_2) echo "Выборочная установка" ;;
@@ -64,7 +63,7 @@ translate_ru() {
         opt_26) echo "Установить/обновить RemnaNode" ;;
         opt_23_installed) echo "Блокировка торрентов уже установлена" ;;
         opt_0) echo "🚪 Выйти в терминал" ;;
-        choose_item) echo "Выберите пункт [0-5]:" ;;
+        choose_item) echo "Выберите пункт:" ;;
 
         install_all_title) echo "Полная установка и настройка сервера" ;;
         install_dirs_created) echo "Структура каталогов создана" ;;

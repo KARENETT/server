@@ -216,11 +216,7 @@ selective_install() {
     local selected raw item
     local -A seen=()
 
-    clear_screen
-    print_logo
-    echo -e "${GRAY}────────────────────────────────────────────────────────────────────────────────${NC}"
-    echo ""
-    echo -e "${YELLOW}$(t selective_title)${NC}"
+    menu_header "$(t selective_title)"
     echo -e "${MAGENTA}$(t category_system)${NC}"
     echo -e " ${GREEN}3.${NC} $(t opt_3)"
     echo -e " ${GREEN}4.${NC} $(t opt_4)"
@@ -499,44 +495,25 @@ t() {
     translate_ru "$1"
 }
 
-print_logo() {
-    local WHITE=$'\033[1;97m'
-    local logo_lines title_lines
-
-    mapfile -t logo_lines << 'EOF'
-    .*%=     .*%=
-  .+@@@@#- .+%@@@%-
-   =%@@@@@#%@@@@@#:
-+++=*@@@@@@@@@@@%+=++-
-@@@@@@@@@@@@@@@@@@@@@*
-@@@@@@@@@@@@@@@@@@@@@*
-::+@@@@@@%=*@@@@@@%=:.
-:#@@@@@%+.  :*@@@@@%+.
--#@@@@+.      :#@@@@*.
-  -%*.          -%*:
-EOF
-
-    mapfile -t title_lines << EOF
-KARENET — настройка сервера
-$(t version_label) v${SCRIPT_VERSION}
-https://github.com/KARENETT/server
-EOF
-
-    local max_lines=${#logo_lines[@]}
-    local title_start=$(((max_lines - ${#title_lines[@]}) / 2))
-    local padding="      "
-
-    for ((i = 0; i < max_lines; i++)); do
-        if ((i >= title_start && i < title_start + ${#title_lines[@]})); then
-            printf "%b%s%s%s%b\n" "$WHITE" "${logo_lines[$i]}" "$padding" "${title_lines[$((i - title_start))]}" "$RESET_COLOR"
-        else
-            printf "%b%s%b\n" "$WHITE" "${logo_lines[$i]}" "$RESET_COLOR"
-        fi
+menu_frame() {
+    local title="$1" line width=0 border
+    shift
+    for line in "$title" "$@"; do
+        if ((${#line} > width)); then width=${#line}; fi
     done
-}
-
-menu_divider() {
-    echo -e "${GRAY}────────────────────────────────────────────────────────────${NC}"
+    printf -v border '%*s' "$((width + 2))" ''
+    border=${border// /─}
+    printf '%s╭%s╮%s\n' "$BRIGHT_GREEN" "$border" "$RESET_COLOR"
+    printf '%s│ %s%s%*s%s %s│%s\n' "$BRIGHT_GREEN" "$BOLD" "$title" \
+        "$((width - ${#title}))" '' "$RESET_COLOR" "$BRIGHT_GREEN" "$RESET_COLOR"
+    if (($#)); then
+        printf '%s├%s┤%s\n' "$BRIGHT_GREEN" "$border" "$RESET_COLOR"
+        for line; do
+            printf '%s│ %s%s%*s %s│%s\n' "$BRIGHT_GREEN" "$RESET_COLOR" \
+                "$line" "$((width - ${#line}))" '' "$BRIGHT_GREEN" "$RESET_COLOR"
+        done
+    fi
+    printf '%s╰%s╯%s\n' "$BRIGHT_GREEN" "$border" "$RESET_COLOR"
 }
 
 clear_screen() {
@@ -546,12 +523,101 @@ clear_screen() {
 }
 
 menu_header() {
-    local title="$1"
     clear_screen
-    print_logo
-    menu_divider
-    echo -e "${BOLD}${title}${NC}"
-    echo ""
+    menu_frame "KARENET · v${SCRIPT_VERSION} — $1" "${@:2}"
+    printf '\n'
+}
+
+# The menu builders fill the picker’s locally scoped arrays.
+menu_group() {
+    menu_ids+=('')
+    menu_labels+=("$(t "$1")")
+    menu_colors+=("$GRAY")
+}
+
+menu_item() {
+    local id="$1" label="$2" color="${3:-}"
+    menu_ids+=("$id")
+    menu_labels+=("$(printf '%2s. %s' "$id" "$label")")
+    menu_colors+=("$color")
+}
+
+menu_pick() {
+    local builder="$1" prompt="$2" key tail digits='' selected=0 i step
+    local rows columns intro_breaks page start=0 active
+    local menu_intro='' menu_footer=''
+    local -a menu_ids=() menu_labels=() menu_colors=() selectable=()
+    "$builder"
+    for i in "${!menu_ids[@]}"; do
+        if [[ -n "${menu_ids[i]}" ]]; then selectable+=("$i"); fi
+    done
+
+    if [[ ! -t 0 || ! -t 1 || -z "${TERM:-}" || "$TERM" == dumb ]]; then
+        printf '%s\n\n' "$menu_intro"
+        printf '   %s\n' "${menu_labels[@]}"
+        if [[ -n "$menu_footer" ]]; then printf '\n%s\n' "$menu_footer"; fi
+        read -rp "${PROMPT_PREFIX} $prompt " choice
+        return
+    fi
+
+    while true; do
+        IFS=' ' read -r rows columns < <(stty size 2>/dev/null) || rows=24
+        if ((rows == 0)); then rows=24; fi
+        intro_breaks="${menu_intro//[^$'\n']/}"
+        page=$((rows - ${#intro_breaks} - 5))
+        if ((page < 1)); then page=1; fi
+        active="${selectable[selected]}"
+        if ((active < start)); then start="$active"; fi
+        if ((active >= start + page)); then start=$((active - page + 1)); fi
+        clear_screen
+        printf '%s\n' "$menu_intro"
+        for ((i = start; i < start + page && i < ${#menu_ids[@]}; i++)); do
+            if [[ -z "${menu_ids[i]}" ]]; then
+                printf '%b   %s%b\n' "${menu_colors[i]}" "${menu_labels[i]}" "$NC"
+            elif [[ "$i" == "$active" ]]; then
+                printf '%s▸ \033[1;97;42m %s %s\n' "$BRIGHT_GREEN" "${menu_labels[i]}" "$RESET_COLOR"
+            else
+                printf '%b   %s%b\n' "${menu_colors[i]}" "${menu_labels[i]}" "$NC"
+            fi
+        done
+        printf '\n%s↑/↓ или номер пункта · Enter — выбрать%s\n' "$GRAY" "$RESET_COLOR"
+        if [[ -n "$menu_footer" ]]; then printf '%s\n' "$menu_footer"; fi
+        printf '%s %s %s' "$PROMPT_PREFIX" "$prompt" "$digits"
+        IFS= read -rsn1 key || return 1
+        case "$key" in
+            '')
+                if [[ -n "$digits" ]]; then
+                    choice="$digits"
+                else
+                    choice="${menu_ids[${selectable[selected]}]}"
+                fi
+                printf '\n'
+                return 0
+                ;;
+            [0-9])
+                if ((${#digits} == 2)); then digits=''; fi
+                digits+="$key"
+                for i in "${!selectable[@]}"; do
+                    if [[ "${menu_ids[${selectable[i]}]}" == "$digits" ]]; then
+                        selected="$i"
+                        break
+                    fi
+                done
+                ;;
+            $'\177'|$'\b') digits="${digits%?}" ;;
+            $'\e')
+                IFS= read -rsn2 -t 0.15 tail || continue
+                case "$tail" in
+                    '[A'|'OA') step=-1 ;;
+                    '[B'|'OB') step=1 ;;
+                    *) continue ;;
+                esac
+                digits=''
+                selected=$(((selected + step + ${#selectable[@]}) % ${#selectable[@]}))
+                ;;
+            $'\004') return 1 ;;
+        esac
+    done
 }
 
 menu_container_state() {
@@ -574,83 +640,56 @@ menu_container_state() {
     fi
 }
 
-print_service_status() {
-    local label_key="$1" container="$2" docker_available="$3" state color
-    state="$(menu_container_state "$container" "$docker_available")"
-
-    case "$state" in
-        running) color="$GREEN" ;;
-        stopped) color="$YELLOW" ;;
-        *) color="$GRAY" ;;
-    esac
-
-    printf "  %b%-16s%b %b%s%b\n" \
-        "$MAGENTA" "$(t "$label_key")" "$NC" \
-        "$color" "$(t "status_${state}")" "$NC"
-}
-
 show_menu() {
     local docker_available=1
 
     if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
         docker_available=0
     fi
-    menu_header "$(t main_menu_title)"
-
-    echo -e "${MAGENTA}$(t menu_status_title)${NC}"
-    print_service_status status_remnanode_label remnanode "$docker_available"
-    print_service_status status_caddy_label caddy "$docker_available"
-    print_service_status status_nginx_label nginx "$docker_available"
-    echo ""
-    menu_divider
-
-    echo -e "${MAGENTA}$(t category_services)${NC}"
-    echo -e " ${GREEN}1.${NC} $(t opt_server_settings) ${GRAY}→${NC}"
-    echo -e " ${GREEN}2.${NC} $(t opt_remnanode_settings) ${GRAY}→${NC}"
-    echo -e " ${GREEN}3.${NC} $(t opt_selfsteal_settings) ${GRAY}→${NC}"
-    echo ""
-    echo -e "${MAGENTA}$(t category_quick)${NC}"
-    echo -e " ${GREEN}4.${NC} $(t opt_1)"
-    echo -e " ${GREEN}5.${NC} $(t opt_2)"
-    echo ""
-    menu_divider
-    echo -e " ${RED}0.${NC} $(t opt_0)"
-    echo -e " - $(t quick_launch): ${RED}${BOLD}karenet-setup${NC}"
-    echo ""
+    menu_intro="$(menu_frame "KARENET · v${SCRIPT_VERSION} — $(t main_menu_title)" \
+        "$(printf '%-12s %s' "$(t status_remnanode_label)" "$(t "status_$(menu_container_state remnanode "$docker_available")")")" \
+        "$(printf '%-12s %s' "$(t status_caddy_label)" "$(t "status_$(menu_container_state caddy "$docker_available")")")" \
+        "$(printf '%-12s %s' "$(t status_nginx_label)" "$(t "status_$(menu_container_state nginx "$docker_available")")")")"
+    menu_group category_services
+    menu_item 1 "$(t opt_server_settings) →" "$BRIGHT_GREEN"
+    menu_item 2 "$(t opt_remnanode_settings) →" "$BRIGHT_GREEN"
+    menu_item 3 "$(t opt_selfsteal_settings) →" "$BRIGHT_GREEN"
+    menu_group category_quick
+    menu_item 4 "$(t opt_1)"
+    menu_item 5 "$(t opt_2)"
+    menu_item 6 "$(t opt_22)" "$YELLOW"
+    menu_item 0 "$(t opt_0)"
+    menu_footer="${GRAY}$(t quick_launch): ${BRIGHT_GREEN}karenet-setup${RESET_COLOR}"
 }
 
 show_server_settings_menu() {
-    menu_header "$(t server_menu_title)"
-
-    echo -e "${MAGENTA}$(t category_system)${NC}"
-    echo -e " ${GREEN}1.${NC} $(t opt_3)"
-    echo -e " ${GREEN}2.${NC} $(t opt_4)"
-    echo -e " ${GREEN}3.${NC} $(t opt_5)"
-    echo -e " ${GREEN}4.${NC} $(menu_option_text 6)"
-    echo -e " ${GREEN}5.${NC} $(menu_option_text 7)"
-    echo -e "${MAGENTA}$(t category_security)${NC}"
-    echo -e " ${GREEN}6.${NC} $(t opt_8)"
-    echo -e " ${GREEN}7.${NC} $(menu_option_text 9)"
-    echo -e " ${GREEN}8.${NC} $(menu_option_text 10)"
-    echo -e " ${GREEN}9.${NC} $(menu_option_text 23)"
-    echo -e "${MAGENTA}$(t category_dev)${NC}"
-    echo -e " ${GREEN}10.${NC} $(t opt_11)"
-    echo -e " ${GREEN}11.${NC} $(t opt_12)"
-    echo -e " ${GREEN}12.${NC} $(t opt_13)"
-    echo -e " ${GREEN}13.${NC} $(t opt_14)"
-    echo -e "${MAGENTA}$(t category_performance)${NC}"
-    echo -e " ${GREEN}14.${NC} $(t opt_15)"
-    echo -e " ${GREEN}15.${NC} $(menu_option_text 16)"
-    echo -e "${MAGENTA}$(t category_misc)${NC}"
-    echo -e " ${GREEN}16.${NC} $(menu_option_text 21)"
-    echo -e " ${GREEN}17.${NC} $(t opt_25)"
-    echo -e " ${GREEN}18.${NC} $(t opt_19)"
-    echo -e " ${GREEN}19.${NC} $(t opt_22)"
-    echo -e " ${GREEN}20.${NC} $(t opt_20)"
-    echo ""
-    menu_divider
-    echo -e " ${RED}0.${NC} $(t opt_back)"
-    echo ""
+    menu_intro="$(menu_frame "KARENET · v${SCRIPT_VERSION} — $(t server_menu_title)")"
+    menu_group category_system
+    menu_item 1 "$(t opt_3)"
+    menu_item 2 "$(t opt_4)"
+    menu_item 3 "$(t opt_5)"
+    menu_item 4 "$(menu_option_text 6)"
+    menu_item 5 "$(menu_option_text 7)"
+    menu_group category_security
+    menu_item 6 "$(t opt_8)"
+    menu_item 7 "$(menu_option_text 9)"
+    menu_item 8 "$(menu_option_text 10)"
+    menu_item 9 "$(menu_option_text 23)"
+    menu_group category_dev
+    menu_item 10 "$(t opt_11)"
+    menu_item 11 "$(t opt_12)"
+    menu_item 12 "$(t opt_13)"
+    menu_item 13 "$(t opt_14)"
+    menu_group category_performance
+    menu_item 14 "$(t opt_15)"
+    menu_item 15 "$(menu_option_text 16)"
+    menu_group category_misc
+    menu_item 16 "$(menu_option_text 21)"
+    menu_item 17 "$(t opt_25)"
+    menu_item 18 "$(t opt_19)" "$YELLOW"
+    menu_item 19 "$(t opt_22)" "$YELLOW"
+    menu_item 20 "$(t opt_20)" "$RED"
+    menu_item 0 "$(t opt_back)"
 }
 
 run_menu_action_and_pause() {
@@ -661,8 +700,7 @@ run_menu_action_and_pause() {
 server_settings_menu() {
     local choice
     while true; do
-        show_server_settings_menu
-        read -rp "${PROMPT_PREFIX} $(t choose_server_item) " choice || return 1
+        menu_pick show_server_settings_menu "$(t choose_server_item)" || return 1
         echo ""
 
         case "$choice" in
@@ -694,65 +732,42 @@ server_settings_menu() {
 
 show_remnanode_menu() {
     local state
-
-    menu_header "$(t remnanode_menu_title)"
     state="$(remnanode_service_state)"
-    echo -e "${MAGENTA}$(t menu_status_title)${NC}"
-    remnanode_print_status "$state"
-    echo ""
-    menu_divider
+    menu_intro="$(menu_frame "KARENET · v${SCRIPT_VERSION} — $(t remnanode_menu_title)")"
+    menu_intro+=$'\n\n'"$(remnanode_print_status "$state")"
 
     case "$state" in
         missing)
-            echo -e "${MAGENTA}$(t category_install)${NC}"
-            echo -e " ${GREEN}1.${NC} $(t opt_remnanode_install)"
+            menu_group category_install
+            menu_item 1 "$(t opt_remnanode_install)" "$BRIGHT_GREEN"
             ;;
         unavailable)
-            echo -e "${MAGENTA}$(t category_monitor)${NC}"
-            echo -e " ${GREEN}5.${NC} $(t opt_remnanode_status)"
+            menu_group category_monitor
+            menu_item 5 "$(t opt_remnanode_status)"
             ;;
-        running)
-            echo -e "${MAGENTA}$(t category_manage)${NC}"
-            echo -e " ${GREEN}3.${NC} $(t opt_remnanode_stop)"
-            echo -e " ${GREEN}4.${NC} $(t opt_remnanode_restart)"
-            echo -e "${MAGENTA}$(t category_monitor)${NC}"
-            echo -e " ${GREEN}5.${NC} $(t opt_remnanode_status)"
-            echo -e " ${GREEN}6.${NC} $(t opt_remnanode_logs)"
-            echo -e "${MAGENTA}$(t category_updates)${NC}"
-            echo -e " ${GREEN}7.${NC} $(t opt_remnanode_update)"
-            ;;
-        stopped)
-            echo -e "${MAGENTA}$(t category_manage)${NC}"
-            echo -e " ${GREEN}2.${NC} $(t opt_remnanode_start)"
-            echo -e "${MAGENTA}$(t category_monitor)${NC}"
-            echo -e " ${GREEN}5.${NC} $(t opt_remnanode_status)"
-            echo -e " ${GREEN}6.${NC} $(t opt_remnanode_logs)"
-            echo -e "${MAGENTA}$(t category_updates)${NC}"
-            echo -e " ${GREEN}7.${NC} $(t opt_remnanode_update)"
-            ;;
-        restarting)
-            echo -e "${MAGENTA}$(t category_manage)${NC}"
-            echo -e " ${GREEN}3.${NC} $(t opt_remnanode_stop)"
-            echo -e " ${GREEN}4.${NC} $(t opt_remnanode_restart)"
-            echo -e "${MAGENTA}$(t category_monitor)${NC}"
-            echo -e " ${GREEN}5.${NC} $(t opt_remnanode_status)"
-            echo -e " ${GREEN}6.${NC} $(t opt_remnanode_logs)"
-            echo -e "${MAGENTA}$(t category_updates)${NC}"
-            echo -e " ${GREEN}7.${NC} $(t opt_remnanode_update)"
+        running|restarting|stopped)
+            menu_group category_manage
+            if [[ "$state" == stopped ]]; then
+                menu_item 2 "$(t opt_remnanode_start)"
+            else
+                menu_item 3 "$(t opt_remnanode_stop)"
+                menu_item 4 "$(t opt_remnanode_restart)"
+            fi
+            menu_group category_monitor
+            menu_item 5 "$(t opt_remnanode_status)"
+            menu_item 6 "$(t opt_remnanode_logs)"
+            menu_group category_updates
+            menu_item 7 "$(t opt_remnanode_update)" "$YELLOW"
             ;;
     esac
-    echo ""
-    menu_divider
-    echo -e " ${RED}0.${NC} $(t opt_back)"
-    echo ""
+    menu_item 0 "$(t opt_back)"
 }
 
 
 remnanode_settings_menu() {
     local choice
     while true; do
-        show_remnanode_menu
-        read -rp "${PROMPT_PREFIX} $(t choose_remnanode_item) " choice || return 1
+        menu_pick show_remnanode_menu "$(t choose_remnanode_item)" || return 1
         echo ""
         case "$choice" in
             1) run_menu_action_and_pause setup_remnanode || return 1 ;;
@@ -771,64 +786,36 @@ remnanode_settings_menu() {
 
 show_selfsteal_menu() {
     local state
-
-    menu_header "$(t selfsteal_menu_title)"
     state="$(selfsteal_service_state)"
-    echo -e "${MAGENTA}$(t menu_status_title)${NC}"
-    selfsteal_print_status "$state"
-    echo ""
-    menu_divider
+    menu_intro="$(menu_frame "KARENET · v${SCRIPT_VERSION} — $(t selfsteal_menu_title)")"
+    menu_intro+=$'\n\n'"$(selfsteal_print_status "$state")"
 
     case "$state" in
         missing)
-            echo -e "${MAGENTA}$(t category_install)${NC}"
-            echo -e " ${GREEN}1.${NC} $(t opt_selfsteal_install)"
+            menu_group category_install
+            menu_item 1 "$(t opt_selfsteal_install)" "$BRIGHT_GREEN"
             ;;
         unavailable)
-            echo -e "${MAGENTA}$(t category_monitor)${NC}"
-            echo -e " ${GREEN}5.${NC} $(t opt_selfsteal_status)"
+            menu_group category_monitor
+            menu_item 5 "$(t opt_selfsteal_status)"
             ;;
-        running)
-            echo -e "${MAGENTA}$(t category_manage)${NC}"
-            echo -e " ${GREEN}3.${NC} $(t opt_selfsteal_stop)"
-            echo -e " ${GREEN}4.${NC} $(t opt_selfsteal_restart)"
-            echo -e " ${GREEN}9.${NC} $(t opt_selfsteal_change_domains)"
-            echo -e "${MAGENTA}$(t category_monitor)${NC}"
-            echo -e " ${GREEN}5.${NC} $(t opt_selfsteal_status)"
-            echo -e " ${GREEN}6.${NC} $(t opt_selfsteal_logs)"
-            echo -e " ${GREEN}7.${NC} $(t opt_selfsteal_validate)"
-            echo -e "${MAGENTA}$(t category_ssl)${NC}"
-            echo -e " ${GREEN}8.${NC} $(t opt_selfsteal_cert)"
-            ;;
-        partial)
-            echo -e "${MAGENTA}$(t category_manage)${NC}"
-            echo -e " ${GREEN}2.${NC} $(t opt_selfsteal_start)"
-            echo -e " ${GREEN}3.${NC} $(t opt_selfsteal_stop)"
-            echo -e " ${GREEN}4.${NC} $(t opt_selfsteal_restart)"
-            echo -e " ${GREEN}9.${NC} $(t opt_selfsteal_change_domains)"
-            echo -e "${MAGENTA}$(t category_monitor)${NC}"
-            echo -e " ${GREEN}5.${NC} $(t opt_selfsteal_status)"
-            echo -e " ${GREEN}6.${NC} $(t opt_selfsteal_logs)"
-            echo -e " ${GREEN}7.${NC} $(t opt_selfsteal_validate)"
-            echo -e "${MAGENTA}$(t category_ssl)${NC}"
-            echo -e " ${GREEN}8.${NC} $(t opt_selfsteal_cert)"
-            ;;
-        stopped)
-            echo -e "${MAGENTA}$(t category_manage)${NC}"
-            echo -e " ${GREEN}2.${NC} $(t opt_selfsteal_start)"
-            echo -e " ${GREEN}9.${NC} $(t opt_selfsteal_change_domains)"
-            echo -e "${MAGENTA}$(t category_monitor)${NC}"
-            echo -e " ${GREEN}5.${NC} $(t opt_selfsteal_status)"
-            echo -e " ${GREEN}6.${NC} $(t opt_selfsteal_logs)"
-            echo -e " ${GREEN}7.${NC} $(t opt_selfsteal_validate)"
-            echo -e "${MAGENTA}$(t category_ssl)${NC}"
-            echo -e " ${GREEN}8.${NC} $(t opt_selfsteal_cert)"
+        running|partial|stopped)
+            menu_group category_manage
+            if [[ "$state" != running ]]; then menu_item 2 "$(t opt_selfsteal_start)"; fi
+            if [[ "$state" != stopped ]]; then
+                menu_item 3 "$(t opt_selfsteal_stop)"
+                menu_item 4 "$(t opt_selfsteal_restart)"
+            fi
+            menu_item 9 "$(t opt_selfsteal_change_domains)"
+            menu_group category_monitor
+            menu_item 5 "$(t opt_selfsteal_status)"
+            menu_item 6 "$(t opt_selfsteal_logs)"
+            menu_item 7 "$(t opt_selfsteal_validate)"
+            menu_group category_ssl
+            menu_item 8 "$(t opt_selfsteal_cert)"
             ;;
     esac
-    echo ""
-    menu_divider
-    echo -e " ${RED}0.${NC} $(t opt_back)"
-    echo ""
+    menu_item 0 "$(t opt_back)"
 }
 
 
@@ -836,8 +823,7 @@ show_selfsteal_menu() {
 selfsteal_settings_menu() {
     local choice
     while true; do
-        show_selfsteal_menu
-        read -rp "${PROMPT_PREFIX} $(t choose_selfsteal_item) " choice || return 1
+        menu_pick show_selfsteal_menu "$(t choose_selfsteal_item)" || return 1
         echo ""
         case "$choice" in
             1) run_menu_action_and_pause setup_caddy_selfsteal || return 1 ;;
@@ -863,8 +849,7 @@ main() {
     log "$(t startup_title)"
     log "=========================================="
     while true; do
-        show_menu
-        read -rp "${PROMPT_PREFIX} $(t choose_item) " choice || return 1
+        menu_pick show_menu "$(t choose_item)" || return 1
         echo ""
         case "$choice" in
             1) server_settings_menu || continue ;;
@@ -879,6 +864,10 @@ main() {
                 if selective_install; then
                     read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1
                 fi
+                ;;
+            6)
+                self_update_script --restart-menu || true
+                read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1
                 ;;
             0) log "$(t exit_log)"; exit 0 ;;
             *) error "$(t invalid_choice)" || true; read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1 ;;

@@ -24,6 +24,9 @@
 - развёртывание RemnaNode и self-steal Caddy/Nginx через Docker Compose;
 - интерактивное меню и CLI-команды через `setup.sh` и `karenet-setup`.
 
+В меню `setup.sh` и `karenet-setup` используйте ↑/↓ или введите номер пункта,
+затем нажмите Enter. `0` возвращает назад или закрывает главное меню.
+
 ---
 
 ## ✨ Возможности
