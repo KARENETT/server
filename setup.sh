@@ -43,6 +43,7 @@ RUNTIME_FILES=(
     "scripts/modules/caddy_selfsteal.sh"
     "scripts/modules/remnanode.sh"
     "scripts/modules/psiphon.sh"
+    "scripts/modules/beszel.sh"
     "scripts/assets/selfsteal/index.html"
     "scripts/assets/selfsteal/speedtest/index.html"
     "translation/ru.sh"
@@ -156,6 +157,7 @@ source "$MODULES_DIR/caddy_selfsteal.sh"
 source "$MODULES_DIR/remnanode.sh"
 source "$MODULES_DIR/warp_native.sh"
 source "$MODULES_DIR/psiphon.sh"
+source "$MODULES_DIR/beszel.sh"
 
 # Функция установки всего
 install_all() {
@@ -200,6 +202,10 @@ install_all() {
         return 1
     fi
     check_success "$(t install_dirs_created)" || return 1
+
+    if confirm_yes_no "$(t beszel_bulk_confirm)" no yes; then
+        setup_beszel_agent || return 1
+    fi
 
     log "=========================================="
     log "$(t install_all_done)"
@@ -654,6 +660,7 @@ show_menu() {
     menu_item 1 "$(t opt_server_settings) →" "$BRIGHT_GREEN"
     menu_item 2 "$(t opt_remnanode_settings) →" "$BRIGHT_GREEN"
     menu_item 3 "$(t opt_selfsteal_settings) →" "$BRIGHT_GREEN"
+    menu_item 7 "$(t opt_beszel_install)"
     menu_group category_quick
     menu_item 4 "$(t opt_1)"
     menu_item 5 "$(t opt_2)"
@@ -865,6 +872,7 @@ main() {
                 self_update_script --restart-menu || true
                 read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1
                 ;;
+            7) run_menu_action_and_pause setup_beszel_agent || return 1 ;;
             0) log "$(t exit_log)"; exit 0 ;;
             *) error "$(t invalid_choice)" || true; read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1 ;;
         esac

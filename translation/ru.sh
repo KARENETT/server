@@ -27,6 +27,14 @@ translate_ru() {
         opt_server_settings) echo "Настройки сервера" ;;
         opt_remnanode_settings) echo "Настройки RemnaNode" ;;
         opt_selfsteal_settings) echo "Настройки self-steal" ;;
+        opt_beszel_install) echo "Установить Beszel Agent" ;;
+        beszel_bulk_confirm) echo "Установить Beszel Agent? Понадобятся URL Hub, KEY и TOKEN [y/N]" ;;
+        beszel_docker_required) echo "Для Beszel Agent нужны запущенный Docker и Docker Compose." ;;
+        beszel_hub_prompt) echo "Введите URL Beszel Hub (https://…)" ;;
+        beszel_key_prompt) echo "Введите публичный ключ KEY из Beszel Hub" ;;
+        beszel_token_prompt) echo "Введите TOKEN из Beszel Hub (ввод скрыт)" ;;
+        beszel_invalid_settings) echo "Укажите URL с http:// или https://, публичный ключ и токен." ;;
+        beszel_started) echo "Контейнер Beszel Agent запущен. Проверьте подключение в Beszel Hub." ;;
         opt_back) echo "Назад в главное меню" ;;
         choose_server_item) echo "Выберите настройку:" ;;
         choose_remnanode_item|choose_selfsteal_item) echo "Выберите действие:" ;;
@@ -69,7 +77,7 @@ translate_ru() {
         install_dirs_created) echo "Структура каталогов создана" ;;
         install_dirs_failed) echo "Не удалось создать каталоги рабочего окружения." ;;
         install_all_done) echo "Полная установка сервера завершена." ;;
-        install_all_scope_notice) echo "Основные серверные настройки установятся автоматически. Перед установкой ds-guard скрипт спросит, включать ли блокировку торрентов. RemnaNode, self-steal и WARP Native настраиваются отдельно: для них нужны данные панели, домены или сетевые параметры." ;;
+        install_all_scope_notice) echo "Основные серверные настройки установятся автоматически. Скрипт спросит, включать ли блокировку торрентов и устанавливать ли Beszel Agent. RemnaNode, self-steal и WARP Native настраиваются отдельно: для них нужны данные панели, домены или сетевые параметры." ;;
         install_all_reboot_notice) echo "Скрипт не перезагружает сервер автоматически. После проверки подключения по SSH на новом порту перезагрузите сервер вручную для активации ядра." ;;
         post_steps_title) echo "Для применения всех изменений необходимо:" ;;
         post_step_shell) echo "Перелогиниться или выполнить: exec zsh" ;;
