@@ -3,8 +3,12 @@ package ui
 import (
 	"bytes"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 )
 
 func menuItems(ids ...string) []Item {
@@ -90,6 +94,69 @@ func TestRenderMenuManyMarksAndHints(t *testing.T) {
 		t.Fatalf("single-select hint leaked into multi menu:\n%s", out)
 	}
 }
+
+func TestRenderMenuManyColorsMarkedRows(t *testing.T) {
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(termenv.Ascii)
+
+	items := menuItems("3", "4", "5")
+	out := renderMenuMany(modeColor, 80, "Т", "", items, 0, map[string]bool{"3": true, "4": true}, "")
+	if !strings.Contains(out, "[x] 4.") || !strings.Contains(out, "[ ] 5.") {
+		t.Fatalf("checkbox marks missing:\n%s", out)
+	}
+	focusedMarked := rowOf(t, out, "▸ [x] 3")
+	// Bold may merge with the color into one escape ("\x1b[1;38;5;…m").
+	if !strings.Contains(focusedMarked, "\x1b[1") {
+		t.Fatalf("focused marked row lost the cursor emphasis:\n%s", focusedMarked)
+	}
+	marked := rowOf(t, out, "[x] 4.")
+	if colorSeq(marked) == "" || colorSeq(marked) != colorSeq(focusedMarked) {
+		t.Fatalf("marked rows are not one green: focused %q, other %q",
+			colorSeq(focusedMarked), colorSeq(marked))
+	}
+	// Border escapes share the row line, so only look at the row's own text.
+	unmarked := rowOf(t, out, "[ ] 5.")
+	unmarked = unmarked[strings.Index(unmarked, "[ ] 5."):]
+	if j := strings.Index(unmarked, "\x1b"); j >= 0 {
+		unmarked = unmarked[:j] // stop before the closing border escape
+	}
+	if c := colorSeq(unmarked); c != "" {
+		t.Fatalf("unmarked row unexpectedly colored %q", c)
+	}
+}
+
+func TestRenderMenuManyStaysLegibleWithoutColor(t *testing.T) {
+	lipgloss.SetColorProfile(termenv.Ascii)
+
+	out := renderMenuMany(modeBoxed, 80, "Т", "", menuItems("3", "4"), 0,
+		map[string]bool{"3": true, "4": true}, "")
+	if strings.Contains(out, "\x1b[") {
+		t.Fatalf("NO_COLOR menu emitted escape codes:\n%s", out)
+	}
+	if !strings.Contains(out, "[x] 4.") {
+		t.Fatalf("checkbox mark missing under NO_COLOR:\n%s", out)
+	}
+}
+
+// rowOf returns the rendered line containing the given checkbox prefix.
+func rowOf(t *testing.T, out, want string) string {
+	t.Helper()
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, want) {
+			return line
+		}
+	}
+	t.Fatalf("no row contains %q in:\n%s", want, out)
+	return ""
+}
+
+// colorSeq extracts the first foreground-color escape of a line, if any.
+func colorSeq(line string) string {
+	m := colorSeqRe.FindString(line)
+	return m
+}
+
+var colorSeqRe = regexp.MustCompile(`\x1b\[38;[0-9;]*m`)
 
 func TestClearNonTTYIsNoop(t *testing.T) {
 	var buf bytes.Buffer

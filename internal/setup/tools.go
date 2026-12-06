@@ -11,7 +11,7 @@ import (
 )
 
 // Tools runs one of the tool installers ported from scripts/modules:
-// zsh, nodejs, uv, docker, xanmod, trafficguard, ds-guard, warp, psiphon.
+// zsh, bun, uv, docker, xanmod, trafficguard, ds-guard, warp, psiphon.
 //
 // Semantics preserved from the shell modules:
 //   - install when missing, no-op message when already present;
@@ -22,7 +22,7 @@ func (e *Env) Tools(action string) error {
 	case "zsh":
 		return e.toolsZsh()
 	case "nodejs":
-		return e.toolsNodejs()
+		return e.toolsBun()
 	case "uv":
 		return e.toolsUv()
 	case "docker":
@@ -290,59 +290,54 @@ func (e *Env) toolsZshUser(username, home, zshPath string) {
 	e.toolsRunIgnore("usermod", "-s", zshPath, username)
 }
 
-// ---------------------------------------------------------------- nodejs
+// ---------------------------------------------------------------- bun
 
-func (e *Env) toolsNodejs() error {
+// toolsBun installs Bun via the official installer. It replaces the former
+// Node.js/PM2/Yarn tool: no Node.js runtime is installed on the host (the
+// remnanode runtime lives inside its Docker container).
+func (e *Env) toolsBun() error {
 	e.toolsLog("==========================================")
-	e.toolsLog("Установка Node.js, Bun и PM2") // t node_title
+	e.toolsLog("Установка Bun") // t bun_title
 	e.toolsLog("==========================================")
+
+	if toolsHasBin("bun") {
+		version, _ := e.Output("bun", "--version")
+		e.toolsInfo("Bun уже установлен (" + strings.TrimSpace(version) + ")")
+		e.toolsLog("Bun установлен") // t bun_done
+		return nil
+	}
 
 	if err := e.toolsCheckInternet(); err != nil {
 		return err
 	}
 
-	e.toolsLog("Установка Node.js...") // t node_installing
-	if !toolsHasBin("node") {
-		if tmp, cleanup, err := toolsTempFile("nodesource-setup."); err == nil {
-			if out, derr := e.Output("curl", "-fsSL", "https://deb.nodesource.com/setup_lts.x"); derr == nil && os.WriteFile(tmp, []byte(out), 0o755) == nil {
-				if err := e.toolsRetry("bash", tmp); err == nil {
-					if err := e.toolsRetry("apt-get", "install", "-y", "nodejs"); err == nil {
-						e.toolsOK("Node.js установлен")
-					}
-				}
-			}
-			cleanup()
-		}
-	} else {
-		version, _ := e.Output("node", "--version")
-		e.toolsInfo("Node.js уже установлен (" + strings.TrimSpace(version) + ")")
-	}
-
-	if toolsHasBin("npm") {
-		e.toolsLog("Установка PM2 и Yarn...") // t node_pm2_yarn
-		if err := e.toolsRetry("npm", "install", "-g", "pm2", "yarn"); err == nil {
-			e.toolsOK("PM2 и Yarn установлены")
-		}
-	}
-
 	e.toolsLog("Установка Bun...") // t bun_installing
-	if !toolsHasBin("bun") {
-		if tmp, cleanup, err := toolsTempFile("bun-install."); err == nil {
-			if out, derr := e.Output("curl", "-fsSL", "https://bun.sh/install"); derr == nil && os.WriteFile(tmp, []byte(out), 0o755) == nil && e.toolsRetry("bash", tmp) == nil {
-				e.toolsOK("Bun установлен")
-			}
-			cleanup()
-		}
-		bunInstall := filepath.Join(e.Home, ".bun")
-		_ = os.MkdirAll(bunInstall, 0o755)
-		_ = os.Setenv("BUN_INSTALL", bunInstall)
-		_ = os.Setenv("PATH", bunInstall+"/bin:"+os.Getenv("PATH"))
-	} else {
-		version, _ := e.Output("bun", "--version")
-		e.toolsInfo("Bun уже установлен (" + strings.TrimSpace(version) + ")")
+
+	bunInstall := filepath.Join(e.Home, ".bun")
+	if err := os.MkdirAll(bunInstall, 0o755); err != nil {
+		return e.toolsError("Не удалось создать каталог установки Bun: " + err.Error())
+	}
+	_ = os.Setenv("BUN_INSTALL", bunInstall)
+	_ = os.Setenv("PATH", bunInstall+"/bin:"+os.Getenv("PATH"))
+
+	out, err := e.Output("curl", "-fsSL", "https://bun.sh/install")
+	if err != nil {
+		return e.toolsError("Не удалось скачать установщик Bun: " + err.Error())
+	}
+	tmp, cleanup, err := toolsTempFile("bun-install.")
+	if err != nil {
+		return e.toolsError("Не удалось создать временный файл установщика Bun: " + err.Error())
+	}
+	defer cleanup()
+	if werr := os.WriteFile(tmp, []byte(out), 0o755); werr != nil {
+		return e.toolsError("Не удалось записать установщик Bun: " + werr.Error())
+	}
+	if err := e.toolsRetry("bash", tmp); err != nil {
+		return err
 	}
 
-	e.toolsLog("Node.js, Bun и PM2 установлены") // t node_done
+	e.toolsOK("Bun установлен")
+	e.toolsLog("Bun успешно установлен") // t bun_done
 	return nil
 }
 

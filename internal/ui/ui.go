@@ -152,6 +152,11 @@ var (
 	markStyle = lipgloss.NewStyle().
 			Foreground(attentionColor).
 			Bold(true)
+
+	// markedStyle tints checked rows green so the mark set reads at a glance;
+	// under NO_COLOR it renders as plain text like every other style.
+	markedStyle = lipgloss.NewStyle().
+			Foreground(positiveColor)
 )
 
 const (
@@ -193,7 +198,15 @@ func renderCard(m mode, width int, title, subtitle string, items []Item, sel int
 		prevGroup = it.Group
 		text := truncateLabel(itemMark(i == sel, checked != nil, checked[it.ID])+it.ID+". "+it.Label, inner)
 		if i == sel {
-			text = markStyle.Render(text)
+			// A focused marked row stays green, with the bold cursor style on
+			// top so the arrow row remains unmistakable.
+			if checked != nil && checked[it.ID] {
+				text = markStyle.Foreground(positiveColor).Render(text)
+			} else {
+				text = markStyle.Render(text)
+			}
+		} else if checked != nil && checked[it.ID] {
+			text = markedStyle.Render(text)
 		}
 		body.WriteString(text)
 		body.WriteByte('\n')
@@ -529,7 +542,7 @@ func pickPromptMany(in *bufio.Reader, out io.Writer, title, subtitle string, ite
 			err = nil
 		}
 		if err != nil {
-			return nil, err
+			return nil, ErrCanceled
 		}
 		if strings.EqualFold(strings.TrimSpace(line), "q") {
 			return nil, ErrCanceled

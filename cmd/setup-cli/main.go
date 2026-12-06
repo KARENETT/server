@@ -176,7 +176,7 @@ func mainMenu(e *setup.Env) error {
 		case "3":
 			err = serviceMenu(e, "selfsteal")
 		case "4":
-			err = showStep(e, c.label, func() error { return installAll(e, runAction) })
+			err = showStep(e, c.label, func() error { return installAll(e) })
 		case "5":
 			err = selective(e)
 		case "6":
@@ -267,7 +267,71 @@ func runAction(e *setup.Env, action string) error {
 	return fmt.Errorf("неизвестное действие: %s", action)
 }
 
-func installAll(e *setup.Env, run func(*setup.Env, string) error) error {
+var setupCatalog = []option{
+	{"13", "Docker", "Система", "tools:docker"}, {"6", "Настроить SSH", "Система", "system:ssh"},
+	{"1", "Добавить пользователя", "Система", "system:user"}, {"2", "Обновить Ubuntu", "Система", "system:update"},
+	{"3", "Базовые пакеты", "Система", "system:packages"}, {"4", "Swap", "Система", "system:swap"},
+	{"5", "Лимиты ресурсов", "Система", "system:ulimits"}, {"7", "UFW и Fail2Ban", "Безопасность", "system:firewall"},
+	{"8", "TrafficGuard", "Безопасность", "tools:trafficguard"}, {"9", "DS-Guard", "Безопасность", "tools:ds-guard"},
+	{"10", "Zsh", "Runtime", "tools:zsh"}, {"11", "Bun", "Runtime", "tools:nodejs"},
+	{"12", "uv", "Runtime", "tools:uv"}, {"14", "Ядро XanMod", "Runtime", "tools:xanmod"},
+	{"15", "Настройки sysctl", "Runtime", "system:sysctl"}, {"16", "WARP Native", "Сеть", "tools:warp"},
+	{"17", "Psiphon", "Сеть", "tools:psiphon"}, {"26", "RemnaNode", "Сеть", "remnanode"},
+	{"24", "Self-steal", "Сеть", "selfsteal"}, {"beszel", "Beszel Agent", "Мониторинг", "beszel"},
+}
+
+func runSetupStep(e *setup.Env, c option) error {
+	ui.Step(e.Out, c.label, func() error {
+		switch c.action {
+		case "selfsteal":
+			return e.Selfsteal("install")
+		case "remnanode":
+			return e.Remnanode("install")
+		default:
+			return runAction(e, c.action)
+		}
+	})
+	return nil
+}
+
+func pickSetupSteps(e *setup.Env, title string) ([]option, error) {
+	items := make([]ui.Item, 0, len(setupCatalog))
+	for _, c := range setupCatalog {
+		items = append(items, ui.Item{ID: c.id, Label: c.label, Group: c.group})
+	}
+	ids, err := ui.PickMany(e.In, e.Out, title, "", items)
+	if errors.Is(err, ui.ErrCanceled) || err != nil {
+		return nil, err
+	}
+	byID := make(map[string]option, len(setupCatalog))
+	for _, c := range setupCatalog {
+		byID[c.id] = c
+	}
+	steps := make([]option, 0, len(ids))
+	for _, id := range ids {
+		steps = append(steps, byID[id])
+	}
+	return steps, nil
+}
+
+func selective(e *setup.Env) error {
+	steps, err := pickSetupSteps(e, "Выборочная установка")
+	if err != nil {
+		ui.Clear(e.Out)
+		return err
+	}
+	ui.Clear(e.Out)
+	return showStep(e, "Выборочная установка", func() error {
+		for _, c := range steps {
+			if err := runSetupStep(e, c); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func installAll(e *setup.Env) error {
 	for {
 		s, err := e.Prompt("Порт SSH [33556]:")
 		if err != nil {
@@ -285,54 +349,7 @@ func installAll(e *setup.Env, run func(*setup.Env, string) error) error {
 	}
 	e.Bulk = true
 	defer func() { e.Bulk = false; e.SSHPort = 0 }()
-	order := []int{1, 13, 3, 4, 2, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16}
-	for _, i := range order {
-		c := serverOptions[i]
-		switch c.action {
-		case "tools:xanmod", "tools:trafficguard", "tools:ds-guard":
-			if !confirmOptionalInstall(e, c.label) {
-				continue
-			}
-		}
-		if err := ui.Step(e.Out, c.label, func() error { return run(e, c.action) }); err != nil {
-			return err
-		}
-	}
-	for _, dir := range []string{"projects", "scripts", "downloads", "backup"} {
-		if err := os.MkdirAll(e.Home+"/"+dir, 0755); err != nil {
-			return err
-		}
-	}
-	if confirmOptionalInstall(e, "Beszel Agent") {
-		if err := run(e, "beszel"); err != nil {
-			return err
-		}
-	}
-	fmt.Fprintln(e.Out, "Настройка завершена. Проверьте доступ по SSH перед ручной перезагрузкой.")
-	return nil
-}
-
-func confirmOptionalInstall(e *setup.Env, label string) bool {
-	return e.ConfirmInteractive("Установить "+label+"? [да/нет; по умолчанию — да]", true)
-}
-
-func selective(e *setup.Env) error {
-	idsByOption := [...]int{3, 4, 5, 6, 7, 8, 9, 10, 23, 11, 12, 13, 14, 15, 16, 21, 25}
-	choices := make(map[string]option, len(idsByOption)+2)
-	for index, id := range idsByOption {
-		choices[strconv.Itoa(id)] = serverOptions[index]
-	}
-	choices["24"] = option{label: "Self-steal", group: "Прочее", action: "selfsteal"}
-	choices["26"] = option{label: "RemnaNode", group: "Прочее", action: "remnanode"}
-
-	items := make([]ui.Item, 0, len(choices))
-	for n := 3; n <= 26; n++ {
-		id := strconv.Itoa(n)
-		if c, ok := choices[id]; ok {
-			items = append(items, ui.Item{ID: id, Label: c.label, Group: c.group})
-		}
-	}
-	ids, err := ui.PickMany(e.In, e.Out, "Выборочная установка", "", items)
+	steps, err := pickSetupSteps(e, "Полная настройка сервера")
 	if errors.Is(err, ui.ErrCanceled) {
 		ui.Clear(e.Out)
 		return nil
@@ -341,21 +358,16 @@ func selective(e *setup.Env) error {
 		return err
 	}
 	ui.Clear(e.Out)
-	return showStep(e, "Выборочная установка", func() error {
-		for _, id := range ids {
-			var err error
-			switch action := choices[id].action; action {
-			case "selfsteal":
-				err = e.Selfsteal("install")
-			case "remnanode":
-				err = e.Remnanode("install")
-			default:
-				err = runAction(e, action)
-			}
-			if err != nil {
-				return err
-			}
+	for _, c := range steps {
+		if err := runSetupStep(e, c); err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	for _, dir := range []string{"projects", "scripts", "downloads", "backup"} {
+		if err := os.MkdirAll(e.Home+"/"+dir, 0755); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(e.Out, "Настройка завершена. Проверьте доступ по SSH перед ручной перезагрузкой.")
+	return nil
 }
