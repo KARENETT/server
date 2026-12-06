@@ -151,6 +151,9 @@ translate_ru() {
         caddy_listener_check_failed) echo "Caddy не слушает loopback-порт из Caddyfile или NGINX не слушает TCP/443." ;;
         caddy_rollback_failed) echo "Автоматический откат служб не удался; проверьте контейнеры вручную." ;;
         caddy_started) echo "Caddy и NGINX работают; проверены порты и HTTP-редиректы обоих доменов." ;;
+        selfsteal_reality_target_notice) echo "Reality-target для обоих inbound-ов этой ноды в панели Remnawave: 127.0.0.1:9444 (HTTPS-заглушка Caddy). Не указывайте 443 — это NGINX, получится петля." ;;
+        selfsteal_https_port_invalid) echo "В Caddyfile должен быть задан https_port 9444; HTTPS-заглушка Caddy обязана слушать 127.0.0.1:9444." ;;
+        selfsteal_nginx_extra_listen_invalid) echo "NGINX должен слушать только 0.0.0.0:443; найден лишний listen на 9443/9444." ;;
         remnanode_title) echo "Установка RemnaNode через Docker Compose" ;;
         remnanode_docker_required) echo "Для установки нужен Docker Compose v2 (пункт 14)." ;;
         remnanode_docker_daemon_required) echo "Демон Docker не запущен или недоступен." ;;

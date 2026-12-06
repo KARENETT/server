@@ -98,6 +98,10 @@ services:
     container_name: caddy
     restart: unless-stopped
     network_mode: host
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     volumes:
       - ./caddy:/etc/caddy:ro
       - ./site:/srv:ro
@@ -113,6 +117,10 @@ services:
     container_name: nginx
     restart: unless-stopped
     network_mode: host
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     logging:
@@ -465,6 +473,7 @@ setup_caddy_selfsteal() {
 
 
     log "$(t caddy_started)"
+    log "$(t selfsteal_reality_target_notice)"
     rm -rf -- "$stage_dir"
 
 }
@@ -661,6 +670,14 @@ selfsteal_print_certificate_details() {
 selfsteal_validate_config() {
     if ! selfsteal_compose config --quiet; then
         error "$(t caddy_compose_invalid)"
+        return 1
+    fi
+    if [[ "$(selfsteal_caddy_https_port)" != "9444" ]]; then
+        error "$(t selfsteal_https_port_invalid)"
+        return 1
+    fi
+    if grep -qE '^[[:space:]]*listen[[:space:]]+[^;]*:(9443|9444)[[:space:]]*;' "$REMNANODE_DIR/web/nginx/nginx.conf"; then
+        error "$(t selfsteal_nginx_extra_listen_invalid)"
         return 1
     fi
     if ! selfsteal_compose run --rm --no-deps --entrypoint caddy caddy validate --config /etc/caddy/Caddyfile; then
