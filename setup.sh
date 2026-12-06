@@ -92,12 +92,6 @@ if [[ $EUID -ne 0 ]]; then
     exit 1
 fi
 
-# При запуске через `curl ... | sudo bash` stdin занят скриптом и к моменту
-# интерактивного меню оказывается на EOF. Переключаем ввод на терминал.
-if [[ ! -t 0 && -r /dev/tty ]]; then
-    exec < /dev/tty
-fi
-
 ensure_global_install() {
     local source_dir target_dir tmp_dir
 
@@ -1002,6 +996,12 @@ dispatch_cli() {
     esac
 }
 
-# Execute the menu when no arguments are supplied; otherwise dispatch a CLI action.
-dispatch_cli "$@"
+# Parse the whole command before redirecting input away from a piped script.
+{
+    if [[ ! -t 0 ]] && ( : </dev/tty ) 2>/dev/null; then
+        dispatch_cli "$@" </dev/tty
+    else
+        dispatch_cli "$@"
+    fi
+}
 
