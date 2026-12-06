@@ -36,24 +36,29 @@ type entry struct {
 	tone  string
 }
 
-// menu is the parsed stdin protocol payload.
+// menu is the parsed stdin protocol payload. checklist selects the
+// multi-select mode: the same triples, but the answer is the set of checked
+// IDs and a quit item with id 0 is not required.
 type menu struct {
-	intro  string
-	prompt string
-	footer string
-	items  []entry
+	intro     string
+	prompt    string
+	footer    string
+	items     []entry
+	checklist bool
 }
 
 // chooseQuit is the ID emitted when the user backs out of the menu.
 const chooseQuit = "0"
 
 var (
-	errOversize    = errors.New("protocol input exceeds 64 KiB")
-	errTruncated   = errors.New("protocol input truncated: incomplete field or triple")
-	errNoQuitItem  = errors.New("protocol input has no item with id 0")
-	errDuplicateID = errors.New("protocol input has duplicate numeric item id")
-	errBadID       = errors.New("protocol input has non-numeric item id")
-	errBadTone     = errors.New("protocol input has unknown tone")
+	errOversize        = errors.New("protocol input exceeds 64 KiB")
+	errTruncated       = errors.New("protocol input truncated: incomplete field or triple")
+	errNoQuitItem      = errors.New("protocol input has no item with id 0")
+	errEmptyChecklist  = errors.New("checklist has no selectable items")
+	errChecklistQuitID = errors.New("checklist item id 0 is reserved for cancellation")
+	errDuplicateID     = errors.New("protocol input has duplicate numeric item id")
+	errBadID           = errors.New("protocol input has non-numeric item id")
+	errBadTone         = errors.New("protocol input has unknown tone")
 )
 
 func errAt(field int, err error) error {
@@ -63,9 +68,19 @@ func errAt(field int, err error) error {
 // parseMenu reads NUL-separated fields from r:
 //
 //	intro \0 prompt \0 footer \0 (id \0 label \0 tone \0)*
-//
 // Every field, including the last tone, ends in NUL.
+
+// parseMenu parses the single-choice menu: an item with id 0 is required.
 func parseMenu(r io.Reader) (*menu, error) {
+	return parseMenuMode(r, false)
+}
+
+// parseChecklist parses the multi-select menu: id 0 is reserved for cancellation.
+func parseChecklist(r io.Reader) (*menu, error) {
+	return parseMenuMode(r, true)
+}
+
+func parseMenuMode(r io.Reader, checklist bool) (*menu, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxInputSize+1))
 	if err != nil {
 		return nil, fmt.Errorf("read protocol input: %w", err)
@@ -82,9 +97,10 @@ func parseMenu(r io.Reader) (*menu, error) {
 		return nil, errTruncated
 	}
 	m := &menu{
-		intro:  sgr.ReplaceAllString(string(fields[0]), ""),
-		prompt: string(fields[1]),
-		footer: sgr.ReplaceAllString(string(fields[2]), ""),
+		intro:     sgr.ReplaceAllString(string(fields[0]), ""),
+		prompt:    string(fields[1]),
+		footer:    sgr.ReplaceAllString(string(fields[2]), ""),
+		checklist: checklist,
 	}
 	body := fields[header:]
 	if len(body)%3 != 0 {
@@ -116,7 +132,14 @@ func parseMenu(r io.Reader) (*menu, error) {
 		seen[id] = true
 		m.items = append(m.items, entry{id: id, label: label, tone: tone})
 	}
-	if !seen[chooseQuit] {
+	if checklist {
+		if len(seen) == 0 {
+			return nil, errEmptyChecklist
+		}
+		if seen[chooseQuit] {
+			return nil, errChecklistQuitID
+		}
+	} else if !seen[chooseQuit] {
 		return nil, errNoQuitItem
 	}
 	return m, nil

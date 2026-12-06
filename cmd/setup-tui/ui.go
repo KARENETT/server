@@ -177,14 +177,15 @@ func statusTone(s string) lipgloss.TerminalColor {
 
 // picker is the Bubble Tea model of one open menu.
 type picker struct {
-	menu   *menu
-	sels   []int // item indices of the selectable rows
-	sel    int   // highlighted position in sels
-	digits string // typed digits awaiting Enter
-	choice string // ID confirmed with Enter, empty until then
-	quit   bool
-	width  int
-	height int
+	menu    *menu
+	sels    []int        // item indices of the selectable rows
+	sel     int          // highlighted position in sels
+	digits  string       // typed digits awaiting Enter
+	choice  string       // ID confirmed with Enter, empty until then
+	checked map[int]bool // checklist mode: item index → checked
+	quit    bool
+	width   int
+	height  int
 }
 
 // newPicker builds the model for menu m; the renderer must already be
@@ -194,6 +195,16 @@ func newPicker(m *menu) *picker {
 	for i, e := range m.items {
 		if e.id != "" {
 			p.sels = append(p.sels, i)
+		}
+	}
+	if m.checklist {
+		// normal is checked by default; accent marks the optional item,
+		// unchecked until Space toggles it.
+		p.checked = make(map[int]bool)
+		for i, e := range m.items {
+			if e.id != "" && e.tone != toneAccent {
+				p.checked[i] = true
+			}
 		}
 	}
 	return p
@@ -221,6 +232,10 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // row, arrows cycle through the selectable items with wrap-around and clear
 // typed digits, Esc/q/Ctrl+C back out. Group headings are skipped.
 func (p *picker) key(msg tea.KeyMsg) {
+	if p.menu.checklist {
+		p.checklistKey(msg)
+		return
+	}
 	switch msg.Type {
 	case tea.KeyRunes:
 		// A PTY may deliver several runes at once (typed or pasted IDs,
@@ -265,6 +280,57 @@ func (p *picker) key(msg tea.KeyMsg) {
 	}
 }
 
+// checklistKey handles the multi-select menu: arrows move the cursor with
+// wrap-around (headings skipped), Space toggles the highlighted row without
+// leaving, Enter applies the checked IDs and closes, Esc/q/Ctrl+C cancel.
+// Digits do nothing here — the answer is a set, not a single ID.
+func (p *picker) checklistKey(msg tea.KeyMsg) {
+	switch msg.Type {
+	case tea.KeyRunes:
+		runes := string(msg.Runes)
+		switch runes {
+		case "q":
+			p.stop(true)
+		case " ":
+			p.toggleCurrent()
+		}
+	case tea.KeySpace:
+		p.toggleCurrent()
+	case tea.KeyUp:
+		if n := len(p.sels); n > 0 {
+			p.sel = (p.sel - 1 + n) % n
+		}
+	case tea.KeyDown:
+		if n := len(p.sels); n > 0 {
+			p.sel = (p.sel + 1) % n
+		}
+	case tea.KeyEnter:
+		p.choice = strings.Join(p.selectedIDs(), "\n")
+		p.stop(false)
+	case tea.KeyEsc, tea.KeyCtrlC:
+		p.stop(true)
+	}
+}
+
+// toggleCurrent flips the checkbox of the highlighted selectable row.
+func (p *picker) toggleCurrent() {
+	if n := len(p.sels); n > 0 {
+		i := p.sels[p.sel]
+		p.checked[i] = !p.checked[i]
+	}
+}
+
+// selectedIDs lists the checked IDs in the original item order.
+func (p *picker) selectedIDs() []string {
+	var ids []string
+	for i, e := range p.menu.items {
+		if e.id != "" && p.checked[i] {
+			ids = append(ids, e.id)
+		}
+	}
+	return ids
+}
+
 // jumpToTyped highlights the exact item matching the typed digits, if any.
 func (p *picker) jumpToTyped() {
 	if p.digits == "" || !p.menu.hasID(p.digits) {
@@ -301,13 +367,14 @@ func (p *picker) stop(quit bool) {
 // frame extras are dropped, leaving only title, list and keyboard bar.
 const compactRows = 14
 
-// runPicker drives the model on a real program. The returned string is the
-// ID to print to stdout: the confirmed ID, or "0" after Esc/q/Ctrl+C, or ""
-// on a terminal error.
-func runPicker(m *menu) string {
+// runPicker drives the model on a real program. ok is false only on a
+// terminal error. Otherwise the answer is printed to stdout: the confirmed
+// ID, or "0" after Esc/q/Ctrl+C; in checklist mode the checked IDs joined
+// by newlines — empty when the user confirmed without any checked item.
+func runPicker(m *menu) (answer string, ok bool) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	defer tty.Close()
 	initRenderer(tty)
@@ -318,12 +385,12 @@ func runPicker(m *menu) string {
 		tea.WithAltScreen(),
 	)
 	if _, err := prog.Run(); err != nil {
-		return ""
+		return "", false
 	}
-	if p.choice != "" {
-		return p.choice
+	if p.choice == "" && !p.quit {
+		return "", false // program ended without a decision
 	}
-	return chooseQuit
+	return p.choice, true
 }
 
 // truncated cuts rendered content to width cells per line (multi-line
@@ -342,7 +409,9 @@ func truncated(s string, width int) string {
 // renderRows draws the item window: group headings as standalone subdued
 // rows, selectable rows as `▸ 2 Настройки RemnaNode` with the numbers
 // aligned in a fixed column, protocol tones semantic, gold pointer on the
-// cursor row. Without colors the pointer alone marks the selection.
+// cursor row. In checklist mode the row shows the checkbox instead of the
+// number: `▸ ■` when checked, `□` when not. Without colors the pointer
+// alone marks the selection.
 func (p *picker) renderRows(start, end, width int) []string {
 	var out []string
 	for i := start; i < end; i++ {
@@ -351,10 +420,46 @@ func (p *picker) renderRows(start, end, width int) []string {
 			out = append(out, truncated(style().Bold(true).Foreground(pal.dim).Render(e.label), width))
 			continue
 		}
+		if p.menu.checklist {
+			out = append(out, truncated(p.checkRow(e.label, i), width))
+			continue
+		}
 		numCol := style().Foreground(pal.key).Render(e.id)
 		out = append(out, truncated(p.rowLabel(numCol, e.label, i), width))
 	}
 	return out
+}
+
+// checkRow composes one checklist row: the pointer, then the checkbox
+// (■ checked, □ empty) left of the label, tones semantic as usual.
+func (p *picker) checkRow(text string, i int) string {
+	box := style().Foreground(pal.dim).Render("□")
+	if p.checked[i] {
+		box = style().Bold(true).Foreground(pal.accent).Render("■")
+	}
+	var pointer string
+	if i == p.sels[p.sel] {
+		pointer = style().Bold(true).Foreground(pal.accent).Render("▸")
+		text = style().Bold(true).Render(text)
+	} else {
+		pointer = " "
+		text = p.toneStyle(p.menu.items[i].tone).Render(text)
+	}
+	return pointer + " " + box + " " + text
+}
+
+// toneStyle colors text per the protocol tone.
+func (p *picker) toneStyle(tone string) lipgloss.Style {
+	st := style()
+	switch tone {
+	case toneAccent:
+		return st.Foreground(pal.accent)
+	case toneWarning:
+		return st.Foreground(pal.warn)
+	case toneDanger:
+		return st.Foreground(pal.bad)
+	}
+	return st
 }
 
 // rowLabel composes one selectable row: the pointer (a gold ▸ or a blank
@@ -370,23 +475,19 @@ func (p *picker) rowLabel(numCol, text string, i int) string {
 	if i == p.sels[p.sel] {
 		return pointer + " " + numCol + " " + style().Bold(true).Render(text)
 	}
-	textStyle := style()
-	switch e.tone {
-	case toneAccent:
-		textStyle = textStyle.Foreground(pal.accent)
-	case toneWarning:
-		textStyle = textStyle.Foreground(pal.warn)
-	case toneDanger:
-		textStyle = textStyle.Foreground(pal.bad)
-	}
+	textStyle := p.toneStyle(e.tone)
 	return pointer + " " + numCol + " " + textStyle.Render(text)
 }
 
 // keyboardBar renders the one-line keyboard bar: the Bash prompt, typed
-// digits or the no-such-item notice, then the key hints.
+// digits or the no-such-item notice, then the key hints. Checklist mode
+// swaps the single-choice hints for toggle/apply ones.
 func (p *picker) keyboardBar() string {
 	dim := style().Foreground(pal.dim)
 	bar := dim.Render(p.menu.prompt)
+	if p.menu.checklist {
+		return truncated(bar+" "+dim.Render("· ↑/↓ — курсор · Space — переключить · Enter — продолжить · Esc/q — отмена"), p.width)
+	}
 	if p.digits != "" {
 		if p.menu.hasID(p.digits) {
 			bar += " · " + style().Bold(true).Foreground(pal.accent).Render(p.digits)

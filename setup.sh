@@ -10,7 +10,7 @@ case "$SCRIPT_SOURCE" in
     *) SCRIPT_SOURCE="$(readlink -f -- "$SCRIPT_SOURCE" 2>/dev/null || printf '%s' "$SCRIPT_SOURCE")" ;;
 esac
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" 2>/dev/null && pwd || pwd)"
-SCRIPT_VERSION="2.2.1"
+SCRIPT_VERSION="2.3.0"
 
 LANGUAGE="ru"
 export LANGUAGE
@@ -165,6 +165,135 @@ source "$MODULES_DIR/warp_native.sh"
 source "$MODULES_DIR/psiphon.sh"
 source "$MODULES_DIR/beszel.sh"
 
+# Общий упорядоченный список компонентов автоматической установки (опция 5).
+# Порядок совпадает с порядком выполнения полной установки и используется
+# выборочной установкой (опция 6). 17 — рабочие каталоги, 18 — Beszel Agent.
+INSTALL_COMPONENTS=(4 15 6 7 5 8 9 10 23 11 12 13 14 16 25 17 18)
+
+component_label() {
+    case "$1" in
+        4) t opt_4 ;;
+        15) t opt_15 ;;
+        6) t opt_6 ;;
+        7) t opt_7 ;;
+        5) t opt_5 ;;
+        8) t opt_8 ;;
+        9) t opt_9 ;;
+        10) t opt_10 ;;
+        23) t opt_23 ;;
+        11) t opt_11 ;;
+        12) t opt_12 ;;
+        13) t opt_13 ;;
+        14) t opt_14 ;;
+        16) t opt_16 ;;
+        25) t opt_25 ;;
+        17) t install_dirs_label ;;
+        18) t opt_beszel_install ;;
+        *) return 1 ;;
+    esac
+}
+
+component_group_key() {
+    case "$1" in
+        4|15|6|7|5|8|9|10|23) printf '%s' category_system ;;
+        11|12|13|14) printf '%s' category_dev ;;
+        16) printf '%s' category_performance ;;
+        25|17|18) printf '%s' category_misc ;;
+        *) return 1 ;;
+    esac
+}
+
+# Чек-лист: normal — включено изначально, accent — выключено (Beszel).
+component_tone() {
+    if [[ "$1" == "18" ]]; then
+        printf '%s' accent
+    else
+        printf '%s' normal
+    fi
+}
+
+component_needs_internet() {
+    [[ "$1" != "17" ]]
+}
+
+create_install_directories() {
+    if ! mkdir -p ~/projects ~/scripts ~/downloads ~/backup; then
+        error "$(t install_dirs_failed)"
+        return 1
+    fi
+    check_success "$(t install_dirs_created)" || return 1
+}
+
+install_beszel_task() {
+    if [[ "${1:-checklist}" != "all" ]] || confirm_yes_no "$(t beszel_bulk_confirm)" no yes; then
+        setup_beszel_agent || return 1
+    fi
+}
+
+component_task() {
+    local id="$1" mode="${2:-checklist}"
+    case "$id" in
+        4) update_system ;;
+        15) setup_xanmod ;;
+        6) setup_swap ;;
+        7) setup_ulimits ;;
+        5) install_packages ;;
+        8) setup_ssh "$SSH_CONFIGURED_PORT" ;;
+        9) setup_firewall "$SSH_CONFIGURED_PORT" "skip-panel-prompt" ;;
+        10)
+            if is_trafficguard_installed; then
+                info "$(t opt_10_installed)"
+            else
+                setup_trafficguard
+            fi
+            ;;
+        23)
+            if is_ds_guard_installed; then
+                info "$(t opt_23_installed)"
+            else
+                setup_ds_guard
+            fi
+            ;;
+        11) setup_zsh ;;
+        12) setup_bun ;;
+        13) setup_uv ;;
+        14) setup_docker ;;
+        16) setup_sysctl_hardening ;;
+        25) setup_psiphon ;;
+        17) create_install_directories ;;
+        18) install_beszel_task "$mode" ;;
+        *) return 1 ;;
+    esac
+}
+
+# Выполняет выбранные компоненты в автоматическом порядке. Уже установленные
+# защитные компоненты не отключаются и не удаляются — повторно применяется
+# только включающий путь.
+run_install_components() {
+    local selected=" $1 " mode="${2:-checklist}"
+    local id need_internet=0
+
+    for id in "${INSTALL_COMPONENTS[@]}"; do
+        [[ "$selected" == *" $id "* ]] || continue
+        if component_needs_internet "$id"; then
+            need_internet=1
+        fi
+    done
+
+    if [[ ("$selected" == *" 8 "* || "$selected" == *" 9 "*) && -z "$SSH_CONFIGURED_PORT" ]]; then
+        prompt_ssh_port || return 1
+    fi
+    if [[ "$mode" != all ]] && ((need_internet)); then
+        check_internet || return 1
+    fi
+
+    for id in "${INSTALL_COMPONENTS[@]}"; do
+        [[ "$selected" == *" $id "* ]] || continue
+        component_task "$id" "$mode" || return 1
+    done
+    return 0
+}
+
 # Функция установки всего
 install_all() {
     local BULK_INSTALL=1
@@ -179,39 +308,9 @@ install_all() {
     info "$(t install_all_scope_notice)"
     check_internet || return 1
 
-    update_system || return 1
-    setup_xanmod || return 1
-    setup_swap || return 1
-    setup_ulimits || return 1
-    install_packages || return 1
-    setup_ssh "$SSH_CONFIGURED_PORT" || return 1
-    setup_firewall "$SSH_CONFIGURED_PORT" "skip-panel-prompt" || return 1
-    if is_trafficguard_installed; then
-        info "$(t opt_10_installed)"
-    else
-        setup_trafficguard || return 1
-    fi
-    if is_ds_guard_installed; then
-        info "$(t opt_23_installed)"
-    else
-        setup_ds_guard || return 1
-    fi
-    setup_zsh || return 1
-    setup_bun || return 1
-    setup_uv || return 1
-    setup_docker || return 1
-    setup_sysctl_hardening || return 1
-    setup_psiphon || return 1
-
-    if ! mkdir -p ~/projects ~/scripts ~/downloads ~/backup; then
-        error "$(t install_dirs_failed)"
-        return 1
-    fi
-    check_success "$(t install_dirs_created)" || return 1
-
-    if confirm_yes_no "$(t beszel_bulk_confirm)" no yes; then
-        setup_beszel_agent || return 1
-    fi
+    local all_components
+    printf -v all_components '%s ' "${INSTALL_COMPONENTS[@]}"
+    run_install_components "$all_components" all || return 1
 
     log "=========================================="
     log "$(t install_all_done)"
@@ -224,98 +323,224 @@ install_all() {
     info "$(t install_all_reboot_notice)"
 }
 
-selective_install() {
-    local selected raw item
-    local -A seen=()
 
-    menu_header "$(t selective_title)"
-    echo -e "${MAGENTA}$(t category_system)${NC}"
-    echo -e " ${GREEN}3.${NC} $(t opt_3)"
-    echo -e " ${GREEN}4.${NC} $(t opt_4)"
-    echo -e " ${GREEN}5.${NC} $(t opt_5)"
-    echo -e " ${GREEN}6.${NC} $(menu_option_text 6)"
-    echo -e " ${GREEN}7.${NC} $(menu_option_text 7)"
-    echo -e "${MAGENTA}$(t category_security)${NC}"
-    echo -e " ${GREEN}8.${NC} $(t opt_8)"
-    echo -e " ${GREEN}9.${NC} $(menu_option_text 9)"
-    echo -e " ${GREEN}10.${NC} $(menu_option_text 10)"
-    echo -e " ${GREEN}23.${NC} $(menu_option_text 23)"
-    echo -e "${MAGENTA}$(t category_dev)${NC}"
-    echo -e " ${GREEN}11.${NC} $(t opt_11)"
-    echo -e " ${GREEN}12.${NC} $(t opt_12)"
-    echo -e " ${GREEN}13.${NC} $(t opt_13)"
-    echo -e " ${GREEN}14.${NC} $(t opt_14)"
-    echo -e "${MAGENTA}$(t category_performance)${NC}"
-    echo -e " ${GREEN}15.${NC} $(t opt_15)"
-    echo -e " ${GREEN}16.${NC} $(menu_option_text 16)"
-    echo -e "${MAGENTA}$(t category_misc)${NC}"
-    echo -e " ${GREEN}19.${NC} $(t opt_19)"
-    echo -e " ${GREEN}20.${NC} $(t opt_20)"
-    echo -e " ${GREEN}21.${NC} $(menu_option_text 21)"
-    echo -e " ${GREEN}22.${NC} $(t opt_22)"
-    echo -e " ${GREEN}25.${NC} $(t opt_25)"
-    echo -e "${MAGENTA}$(t category_selfsteal)${NC}"
-    echo -e " ${GREEN}24.${NC} $(t opt_24)"
-    echo -e "${MAGENTA}$(t category_remnanode)${NC}"
-    echo -e " ${GREEN}26.${NC} $(t opt_26)"
-    echo ""
-    read -rp "${PROMPT_PREFIX} $(t selective_input) " raw
+# Заполняет menu_intro, menu_footer, checklist_prompt и массивы пунктов
+# чек-листа (menu_ids/menu_labels/menu_colors) из общего списка компонентов.
+build_component_checklist() {
+    local id key group=""
 
-    selected="$(expand_selection "$raw")"
-
-    if [[ -z "${selected// }" ]]; then
-        warning "$(t selective_empty)"
-        return 0
-    fi
-
-    for item in $selected; do
-        choice="${item//[^0-9]/}"
-        [[ -n "${seen[$choice]:-}" ]] && continue
-        seen[$choice]=1
-        case "$choice" in
-            3) add_user || return 1 ;;
-            4) update_system || return 1 ;;
-            5) install_packages || return 1 ;;
-            6) toggle_swap || return 1 ;;
-            7) toggle_ulimits || return 1 ;;
-            8) setup_ssh || return 1 ;;
-            9) toggle_firewall || return 1 ;;
-            10) setup_trafficguard || return 1 ;;
-            23) setup_ds_guard || return 1 ;;
-            11) setup_zsh || return 1 ;;
-            12) setup_bun || return 1 ;;
-            13) setup_uv || return 1 ;;
-            14) setup_docker || return 1 ;;
-            15) setup_xanmod || return 1 ;;
-            16) toggle_sysctl_hardening || return 1 ;;
-            21) setup_warp_native || return 1 ;;
-            24) setup_caddy_selfsteal || return 1 ;;
-            26) setup_remnanode || return 1 ;;
-            25) setup_psiphon || return 1 ;;
-            *) warning "$(t selective_invalid): $item" ;;
-        esac
+    for id in "${INSTALL_COMPONENTS[@]}"; do
+        key="$(component_group_key "$id")"
+        if [[ "$key" != "$group" ]]; then
+            group="$key"
+            menu_group "$key"
+        fi
+        if [[ "$id" == "18" ]]; then
+            menu_item 18 "$(t opt_beszel_install)" "$ACCENT"
+        else
+            menu_item "$id" "$(component_label "$id")"
+        fi
     done
+    checklist_prompt="$(t checklist_prompt)"
+    menu_footer="${GRAY}$(t checklist_keys)${NC}"
 }
 
-expand_selection() {
-    local raw="$1"
-    local token start end i out=""
+# Выборочная установка: чек-лист со стрелками/пробелом (TUI-пикер, затем
+# Bash-резерв), в неинтерактивном режиме — ввод номеров того же списка.
+selective_install() {
+    local picked line id selected="" interactive=0
+    local menu_intro menu_footer checklist_prompt
+    local -a menu_ids=() menu_labels=() menu_colors=()
+    local -A want=()
 
-    for token in $raw; do
-        if [[ "$token" =~ ^([0-9]+)-([0-9]+)$ ]]; then
-            start="${BASH_REMATCH[1]}"
-            end="${BASH_REMATCH[2]}"
-            if ((start <= end)); then
-                for ((i = start; i <= end; i++)); do out+="$i "; done
-            else
-                for ((i = start; i >= end; i--)); do out+="$i "; done
-            fi
-        else
-            out+="$token "
+    menu_intro="$(menu_frame "KARENET · v${SCRIPT_VERSION} — $(t selective_title)")"
+    menu_footer=""
+    if [[ -t 0 && -t 1 && -n "${TERM:-}" && "$TERM" != dumb ]]; then
+        interactive=1
+        ensure_tui_picker || true
+    fi
+    picked="$(pick_install_components "$interactive")" || return 0
+
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        [[ "$line" == "0" ]] && return 0
+        if ! component_label "$line" >/dev/null; then
+            warning "$(t selective_invalid): $line"
+            return 0
+        fi
+        want["$line"]=1
+    done <<< "$picked"
+
+    for id in "${INSTALL_COMPONENTS[@]}"; do
+        if [[ -n "${want[$id]:-}" ]]; then
+            selected+="$id "
         fi
     done
 
-    echo "$out"
+    if [[ -z "${selected// }" ]]; then
+        info "$(t selective_empty)"
+        return 0
+    fi
+
+    if ! run_install_components "$selected" checklist; then
+        return 1
+    fi
+    read -rp "${PROMPT_PREFIX} $(t press_enter)" || true
+    return 0
+}
+
+pick_install_components() {
+    build_component_checklist
+
+    local out i tone interactive="$1"
+
+    if ((interactive)); then
+        if [[ -n "$TUI_PICKER" && "${KARENET_NO_TUI:-}" != 1 ]] &&
+            out="$(
+                {
+                    printf '%s\0' "$menu_intro" "$checklist_prompt" "$menu_footer"
+                    for i in "${!menu_ids[@]}"; do
+                        if [[ -z "${menu_ids[i]}" ]]; then
+                            printf '\0%s\0normal\0' "${menu_labels[i]}"
+                        else
+                            tone="$(component_tone "${menu_ids[i]}")"
+                            printf '%s\0%s\0%s\0' "${menu_ids[i]}" "${menu_labels[i]}" "$tone"
+                        fi
+                    done
+                } | "$TUI_PICKER" --checklist
+            )"; then
+            printf '%s' "$out"
+            return 0
+        fi
+        if bash_component_checklist; then
+            return 0
+        fi
+        return 2
+    fi
+
+    numbered_component_input
+}
+
+# Интерактивный резерв: стрелки, пробел, Enter; Esc/q/Ctrl+C — отмена.
+bash_component_checklist() (
+    local -a row_group=() row_id=() row_label=() row_checked=() selectable=()
+    local i pos=0 key tail mark state active start=0 page rows columns intro_breaks
+    state="$(stty -g)" || return 2
+    trap 'stty "$state"' EXIT
+    stty -isig || return 2
+
+    for i in "${!menu_ids[@]}"; do
+        if [[ -z "${menu_ids[i]}" ]]; then
+            row_group+=(1); row_id+=(''); row_label+=("${menu_labels[i]}"); row_checked+=(0)
+        else
+            row_group+=(0); row_id+=("${menu_ids[i]}"); row_label+=("${menu_labels[i]}")
+            if [[ "${menu_ids[i]}" == "18" ]]; then
+                row_checked+=(0)
+            else
+                row_checked+=(1)
+            fi
+            selectable+=("$i")
+        fi
+    done
+    if ((${#selectable[@]} == 0)); then
+        return 2
+    fi
+
+    while true; do
+        IFS=' ' read -r rows columns < <(stty size) || rows=24
+        if ((rows == 0)); then rows=24; fi
+        intro_breaks="${menu_intro//[^$'\n']/}"
+        page=$((rows - ${#intro_breaks} - 4))
+        if ((page < 1)); then page=1; fi
+        active="${selectable[pos]}"
+        if ((active < start)); then start="$active"; fi
+        if ((active >= start + page)); then start=$((active - page + 1)); fi
+        clear_screen >&2
+        printf '%s\n' "$menu_intro" >&2
+        for ((i = start; i < start + page && i < ${#row_id[@]}; i++)); do
+            if ((row_group[i])); then
+                printf '%b%s%b\n' "$GRAY" "${row_label[i]}" "$NC" >&2
+            elif [[ -n "${row_id[i]}" && "${row_checked[i]}" == 1 ]]; then
+                mark=■
+            else
+                mark=□
+            fi
+            if ((row_group[i])); then
+                continue
+            fi
+            if ((i == ${selectable[pos]})); then
+                printf '%s▸%s %s %s\n' "$ACCENT" "$NC" "$mark" "${row_label[i]}" >&2
+            else
+                printf '  %s %s\n' "$mark" "${row_label[i]}" >&2
+            fi
+        done
+        printf '\n%s\n' "$(t checklist_keys)" >&2
+        printf '%s%s' "$PROMPT_PREFIX" " " >&2
+
+        IFS= read -rsn1 key || return 2
+        case "$key" in
+            '')
+                printf '\n' >&2
+                for i in "${selectable[@]}"; do
+                    if ((row_checked[i])); then
+                        printf '%s\n' "${row_id[i]}"
+                    fi
+                done
+                return 0
+                ;;
+            ' ')
+                i="${selectable[pos]}"
+                row_checked[i]=$((1 - row_checked[i]))
+                ;;
+            $'\e')
+                IFS= read -rsn2 -t 0.15 tail || return 2
+                case "$tail" in
+                    '[A'|'OA') pos=$(((pos + ${#selectable[@]} - 1) % ${#selectable[@]})) ;;
+                    '[B'|'OB') pos=$(((pos + 1) % ${#selectable[@]})) ;;
+                    *) continue ;;
+                esac
+                ;;
+            q|Q|$'\003'|$'\004')
+                printf '\n' >&2
+                return 2
+                ;;
+        esac
+    done
+)
+
+# Неинтерактивный/TERM=dumb резерв: ввод номеров того же списка.
+numbered_component_input() {
+    local i token
+    local -a raw=()
+    printf '%s\n\n' "$menu_intro" >&2
+    for i in "${!menu_ids[@]}"; do
+        if [[ -z "${menu_ids[i]}" ]]; then
+            printf '%s\n' "${menu_labels[i]}" >&2
+        else
+            printf ' %s. %s\n' "${menu_ids[i]}" "${menu_labels[i]}" >&2
+        fi
+    done
+    printf '\n' >&2
+    IFS=$' \t' read -rp "${PROMPT_PREFIX} $(t selective_input) " -a raw || return 2
+
+    local -A want=()
+    for token in "${raw[@]}"; do
+        if [[ "$token" == 0 ]]; then return 2; fi
+        if component_label "$token" >/dev/null; then
+            want["$token"]=1
+        else
+            warning "$(t selective_invalid): $token" >&2
+            return 2
+        fi
+    done
+
+    local id
+    for id in "${INSTALL_COMPONENTS[@]}"; do
+        if [[ -n "${want[$id]:-}" ]]; then
+            printf '%s\n' "$id"
+        fi
+    done
+    return 0
 }
 
 is_swap_enabled() { swapon --show 2>/dev/null | tail -n +2 | grep -q .; }
@@ -544,12 +769,6 @@ clear_screen() {
     if [[ -t 1 && -n "${TERM:-}" && "$TERM" != "dumb" ]]; then
         printf '\033[H\033[2J'
     fi
-}
-
-menu_header() {
-    clear_screen
-    menu_frame "KARENET · v${SCRIPT_VERSION} — $1" "${@:2}"
-    printf '\n'
 }
 
 # The menu builders fill the picker’s locally scoped arrays.
@@ -953,7 +1172,7 @@ main() {
                 run_menu_action_and_pause install_all || return 1
                 ;;
             6)
-                run_menu_action_and_pause selective_install || return 1
+                selective_install || return 1
                 ;;
             7)
                 self_update_script --restart-menu || true

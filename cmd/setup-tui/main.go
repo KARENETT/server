@@ -8,12 +8,13 @@ package main
 import (
 	"fmt"
 	"os"
-
-	"golang.org/x/sys/unix"
 )
 
 func main() {
-	if err := run(os.Stdin, os.Stdout); err != nil {
+	// --checklist switches the picker to multi-select mode: the answer is
+	// the checked IDs, one per line, and canceling reports "0".
+	checklist := len(os.Args) > 1 && os.Args[1] == "--checklist"
+	if err := run(os.Stdin, os.Stdout, checklist); err != nil {
 		// Protocol or terminal failure: Bash falls back to the menu it
 		// renders itself, so exit non-zero with empty stdout.
 		fmt.Fprintln(os.Stderr, err)
@@ -21,28 +22,25 @@ func main() {
 	}
 }
 
-// run wires stdin to the protocol parser and stdout to the single-ID answer.
-// The screen and keyboard live on the controlling terminal (/dev/tty)
-// because stdout belongs to the protocol answer.
-func run(in *os.File, out *os.File) error {
-	m, err := parseMenu(in)
+// run wires stdin to the protocol parser and stdout to the answer: the
+// single chosen ID, or in checklist mode the checked IDs one per line
+// (possibly none). The screen and keyboard live on the controlling
+// terminal (/dev/tty) because stdout belongs to the protocol answer.
+func run(in *os.File, out *os.File, checklist bool) error {
+	parse := parseMenu
+	if checklist {
+		parse = parseChecklist
+	}
+	m, err := parse(in)
 	if err != nil {
 		return err
 	}
-	choice := runPicker(m)
-	if choice == "" {
+	answer, ok := runPicker(m)
+	if !ok {
 		return fmt.Errorf("picker failed")
 	}
-	_, err = fmt.Fprintln(out, choice)
-	return err
-}
-
-// ttyFlushInput discards unread input bytes from the terminal so typed-ahead
-// keys never surface in the Bash prompt after the picker exits.
-func ttyFlushInput(tty *os.File) error {
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, tty.Fd(), unix.TCIFLUSH, 0)
-	if errno != 0 {
-		return errno
+	if answer != "" {
+		_, err = fmt.Fprintln(out, answer)
 	}
-	return nil
+	return err
 }

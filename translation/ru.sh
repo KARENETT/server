@@ -85,9 +85,10 @@ translate_ru() {
         version_label) echo "Версия" ;;
         quick_launch) echo "Быстрый запуск" ;;
         selective_title) echo "Выборочная установка" ;;
-        selective_desc) echo "" ;;
-        selective_input) echo "Введите номера через пробел или диапазон (например: 3 5 8-10):" ;;
-        selective_cancelled) echo "Выборочная установка отменена" ;;
+        selective_input) echo "Введите номера компонентов через пробел (0 — отмена):" ;;
+        install_dirs_label) echo "Создать рабочие каталоги (~/projects, ~/scripts, ~/downloads, ~/backup)" ;;
+        checklist_prompt) echo "Выберите компоненты" ;;
+        checklist_keys) echo "↑/↓ — перемещение · Пробел — отметить/снять · Enter — продолжить · Esc/q — отмена" ;;
         selective_empty) echo "Ничего не выбрано" ;;
         selective_invalid) echo "Пропущен некорректный пункт" ;;
         curl_not_found) echo "curl не найден" ;;
