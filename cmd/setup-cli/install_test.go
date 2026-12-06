@@ -15,19 +15,21 @@ func TestInstallAllOptionalTools(t *testing.T) {
 		name, answers string
 		want          []string
 	}{
-		{"default skips", "\n\n\n", nil},
-		{"only XanMod", "да\nнет\nнет\n", []string{"tools:xanmod"}},
-		{"only TrafficGuard", "нет\nда\nнет\n", []string{"tools:trafficguard"}},
-		{"only DS-Guard", "нет\nнет\nда\n", []string{"tools:ds-guard"}},
+		{"default installs all", "\n\n\n\n", []string{"tools:xanmod", "tools:trafficguard", "tools:ds-guard", "beszel"}},
+		{"explicitly decline all", "нет\nнет\nнет\nнет\n", nil},
+		{"only XanMod", "да\nнет\nнет\nнет\n", []string{"tools:xanmod"}},
+		{"only TrafficGuard", "нет\nда\nнет\nнет\n", []string{"tools:trafficguard"}},
+		{"only DS-Guard", "нет\nнет\nда\nнет\n", []string{"tools:ds-guard"}},
+		{"only Beszel", "нет\nнет\nнет\nда\n", []string{"beszel"}},
 		{"closed input skips", "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := &setup.Env{Bulk: true, In: bufio.NewReader(strings.NewReader(tc.answers)), Out: io.Discard, Err: io.Discard}
+			e := &setup.Env{Home: t.TempDir(), In: bufio.NewReader(strings.NewReader("\n" + tc.answers)), Out: io.Discard, Err: io.Discard}
 			var installed []string
 			var reachedSysctl bool
-			err := installAllSteps(e, func(_ *setup.Env, action string) error {
+			err := installAll(e, func(_ *setup.Env, action string) error {
 				switch action {
-				case "tools:xanmod", "tools:trafficguard", "tools:ds-guard":
+				case "tools:xanmod", "tools:trafficguard", "tools:ds-guard", "beszel":
 					installed = append(installed, action)
 				case "system:sysctl":
 					reachedSysctl = true

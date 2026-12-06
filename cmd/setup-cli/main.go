@@ -13,7 +13,7 @@ import (
 	"github.com/KARENETT/server/internal/ui"
 )
 
-var version = "1.4.2-dev"
+var version = "1.4.3-dev"
 
 func main() {
 	e := &setup.Env{In: bufio.NewReader(os.Stdin), Input: os.Stdin, Out: os.Stdout, Err: os.Stderr, Home: os.Getenv("HOME")}
@@ -171,7 +171,7 @@ func mainMenu(e *setup.Env) error {
 		case "3":
 			err = serviceMenu(e, "selfsteal")
 		case "4":
-			err = showStep(e, c.label, func() error { return installAll(e) })
+			err = showStep(e, c.label, func() error { return installAll(e, runAction) })
 		case "5":
 			err = showStep(e, c.label, func() error { return selective(e) })
 		case "6":
@@ -242,6 +242,8 @@ func runAction(e *setup.Env, action string) error {
 		return e.System(name)
 	case "tools":
 		return e.Tools(name)
+	case "beszel":
+		return e.Beszel()
 	case "check", "update":
 		return update(e, kind == "update")
 	case "uninstall":
@@ -260,7 +262,7 @@ func runAction(e *setup.Env, action string) error {
 	return fmt.Errorf("неизвестное действие: %s", action)
 }
 
-func installAll(e *setup.Env) error {
+func installAll(e *setup.Env, run func(*setup.Env, string) error) error {
 	for {
 		s, err := e.Prompt("Порт SSH [33556]:")
 		if err != nil {
@@ -278,30 +280,12 @@ func installAll(e *setup.Env) error {
 	}
 	e.Bulk = true
 	defer func() { e.Bulk = false; e.SSHPort = 0 }()
-	if err := installAllSteps(e, runAction); err != nil {
-		return err
-	}
-	for _, dir := range []string{"projects", "scripts", "downloads", "backup"} {
-		if err := os.MkdirAll(e.Home+"/"+dir, 0755); err != nil {
-			return err
-		}
-	}
-	if e.ConfirmInteractive("Установить Beszel Agent?", false) {
-		if err := e.Beszel(); err != nil {
-			return err
-		}
-	}
-	fmt.Fprintln(e.Out, "Настройка завершена. Проверьте доступ по SSH перед ручной перезагрузкой.")
-	return nil
-}
-
-func installAllSteps(e *setup.Env, run func(*setup.Env, string) error) error {
 	order := []int{1, 13, 3, 4, 2, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16}
 	for _, i := range order {
 		c := serverOptions[i]
 		switch c.action {
 		case "tools:xanmod", "tools:trafficguard", "tools:ds-guard":
-			if !e.ConfirmInteractive("Установить "+c.label+"? [да/нет; по умолчанию — нет]", false) {
+			if !confirmOptionalInstall(e, c.label) {
 				continue
 			}
 		}
@@ -309,7 +293,22 @@ func installAllSteps(e *setup.Env, run func(*setup.Env, string) error) error {
 			return err
 		}
 	}
+	for _, dir := range []string{"projects", "scripts", "downloads", "backup"} {
+		if err := os.MkdirAll(e.Home+"/"+dir, 0755); err != nil {
+			return err
+		}
+	}
+	if confirmOptionalInstall(e, "Beszel Agent") {
+		if err := run(e, "beszel"); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(e.Out, "Настройка завершена. Проверьте доступ по SSH перед ручной перезагрузкой.")
 	return nil
+}
+
+func confirmOptionalInstall(e *setup.Env, label string) bool {
+	return e.ConfirmInteractive("Установить "+label+"? [да/нет; по умолчанию — да]", true)
 }
 
 func selective(e *setup.Env) error {
