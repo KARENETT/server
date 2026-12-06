@@ -13,7 +13,7 @@ import (
 	"github.com/KARENETT/server/internal/ui"
 )
 
-var version = "1.4.6-dev"
+var version = "1.4.7-dev"
 
 func main() {
 	e := &setup.Env{In: bufio.NewReader(os.Stdin), Input: os.Stdin, Out: os.Stdout, Err: os.Stderr, Home: os.Getenv("HOME")}

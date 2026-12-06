@@ -255,7 +255,10 @@ func (e *Env) writeRemnanodePanelRule(panelIP, panelPort string) error {
 	if err := writeFileAtomic(remnanodeRuleFile, 0o600, []byte(panelIP+"|"+panelPort+"\n")); err != nil {
 		return err
 	}
-	return os.Remove(remnanodePanelIPFile)
+	// The legacy panel-ip file may not exist on a fresh node; removing it is
+	// best-effort cleanup, not part of the save contract.
+	_ = os.Remove(remnanodePanelIPFile)
+	return nil
 }
 
 // removeRemnanodePanelUfwRule mirrors remove_remnanode_panel_ufw_rule().

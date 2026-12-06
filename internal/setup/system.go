@@ -732,7 +732,9 @@ func (e *Env) writePanelRule(ip string, port int) error {
 		os.Remove(tmp.Name())
 		return err
 	}
-	os.Remove(remnanodePanelIPFile)
+	// The legacy panel-ip file may not exist on a fresh node; removing it is
+	// best-effort cleanup, not part of the save contract.
+	_ = os.Remove(remnanodePanelIPFile)
 	return nil
 }
 
