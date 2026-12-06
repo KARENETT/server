@@ -10,7 +10,7 @@ case "$SCRIPT_SOURCE" in
     *) SCRIPT_SOURCE="$(readlink -f -- "$SCRIPT_SOURCE" 2>/dev/null || printf '%s' "$SCRIPT_SOURCE")" ;;
 esac
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" 2>/dev/null && pwd || pwd)"
-SCRIPT_VERSION="2.0.2"
+SCRIPT_VERSION="2.1.0"
 
 LANGUAGE="ru"
 export LANGUAGE
@@ -18,6 +18,8 @@ unset BULK_INSTALL INTERNET_CHECK_PASSED
 SSH_CONFIGURED_PORT=""
 INSTALL_DIR="/opt/karenet-setup"
 SHORTCUT_PATH="/usr/local/bin/setup-cli"
+TUI_PICKER=''
+TUI_PICKER_CHECKED=0
 REPO_RAW_BASE="https://raw.githubusercontent.com/KARENETT/server/main"
 REPO_MIRROR_BASE="https://cdn.jsdelivr.net/gh/KARENETT/server@main"
 RUNTIME_FILES=(
@@ -568,6 +570,44 @@ menu_item() {
     menu_colors+=("$color")
 }
 
+ensure_tui_picker() {
+    if [[ "${KARENET_NO_TUI:-}" == 1 ]]; then return 1; fi
+    if ((TUI_PICKER_CHECKED)); then
+        [[ -n "$TUI_PICKER" ]]
+        return
+    fi
+    TUI_PICKER_CHECKED=1
+
+    local arch asset cache tmp base expected actual
+    [[ "$(uname -s)" == Linux ]] || return 1
+    case "$(uname -m)" in
+        x86_64) arch=amd64 ;;
+        aarch64|arm64) arch=arm64 ;;
+        *) return 1 ;;
+    esac
+    cache="$INSTALL_DIR/.setup-tui-v$SCRIPT_VERSION"
+    if [[ -f "$cache" && -x "$cache" ]]; then
+        TUI_PICKER="$cache"
+        return 0
+    fi
+
+    asset="setup-tui-linux-$arch"
+    base="https://github.com/KARENETT/server/releases/download/v${SCRIPT_VERSION}"
+    tmp="$(mktemp -d "$INSTALL_DIR/.setup-tui.XXXXXX" 2>/dev/null)" || return 1
+    if curl -fsSL --connect-timeout 3 --max-time 10 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" 2>/dev/null &&
+        expected="$(awk -v asset="$asset" '$2 == asset || $2 == "*" asset { print $1 }' "$tmp/SHA256SUMS")" &&
+        [[ "$expected" =~ ^[[:xdigit:]]{64}$ ]] &&
+        curl -fsSL --connect-timeout 3 --max-time 10 -o "$tmp/$asset" "$base/$asset" 2>/dev/null &&
+        actual="$(sha256sum < "$tmp/$asset")" &&
+        [[ "${actual%% *}" == "${expected,,}" ]] &&
+        chmod 0755 "$tmp/$asset" &&
+        mv -fT -- "$tmp/$asset" "$cache"; then
+        TUI_PICKER="$cache"
+    fi
+    rm -rf -- "$tmp"
+    [[ -n "$TUI_PICKER" ]]
+}
+
 menu_pick() {
     local builder="$1" prompt="$2" key tail digits='' selected=0 i step
     local rows columns intro_breaks page start=0 active
@@ -584,6 +624,31 @@ menu_pick() {
         if [[ -n "$menu_footer" ]]; then printf '\n%s\n' "$menu_footer"; fi
         read -rp "${PROMPT_PREFIX} $prompt " choice
         return
+    fi
+
+    local picked tone
+    if ensure_tui_picker && picked="$(
+        {
+            printf '%s\0' "$menu_intro" "$prompt" "$menu_footer"
+            for i in "${!menu_ids[@]}"; do
+                tone=normal
+                if [[ -n "${menu_colors[i]}" ]]; then
+                    case "${menu_colors[i]}" in
+                        "$BRIGHT_GREEN") tone=accent ;;
+                        "$YELLOW") tone=warning ;;
+                        "$RED") tone=danger ;;
+                    esac
+                fi
+                printf '%s\0' "${menu_ids[i]}" "${menu_labels[i]}" "$tone"
+            done
+        } | "$TUI_PICKER"
+    )"; then
+        for i in "${selectable[@]}"; do
+            if [[ "$picked" == "${menu_ids[i]}" ]]; then
+                choice="$picked"
+                return 0
+            fi
+        done
     fi
 
     while true; do
