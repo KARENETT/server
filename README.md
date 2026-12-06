@@ -60,16 +60,10 @@
 
 ## ⚡ Быстрый старт
 
-Запуск напрямую из GitHub:
+Установка с [setup.haxgun.dev](https://setup.haxgun.dev):
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/KARENETT/server/main/setup.sh)
-```
-
-Или сразу с `sudo`:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/KARENETT/server/main/setup.sh | sudo bash
+curl -fsSL https://setup.haxgun.dev | sudo bash
 ```
 
 Локальный запуск после установки:
