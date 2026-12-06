@@ -122,6 +122,9 @@ func pickPrompt(in *bufio.Reader, out io.Writer, title, subtitle string, items [
 // --- keyboard picking -------------------------------------------------------
 
 var (
+	positiveColor  = lipgloss.AdaptiveColor{Light: "28", Dark: "114"}
+	attentionColor = lipgloss.AdaptiveColor{Light: "94", Dark: "221"}
+
 	borderNormal = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(lipgloss.AdaptiveColor{Light: "245", Dark: "238"}).
@@ -133,10 +136,10 @@ var (
 			Foreground(lipgloss.AdaptiveColor{Light: "245", Dark: "244"})
 
 	groupStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.AdaptiveColor{Light: "61", Dark: "99"})
+			Foreground(positiveColor)
 
 	markStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.AdaptiveColor{Light: "5", Dark: "212"}).
+			Foreground(attentionColor).
 			Bold(true)
 )
 
@@ -345,14 +348,14 @@ func colorValue(v, rendered string) string {
 	for _, s := range neg {
 		if strings.HasPrefix(lower, s) {
 			return lipgloss.NewStyle().
-				Foreground(lipgloss.AdaptiveColor{Light: "1", Dark: "203"}).
+				Foreground(attentionColor).
 				Render(rendered)
 		}
 	}
 	for _, s := range pos {
 		if strings.HasPrefix(lower, s) {
 			return lipgloss.NewStyle().
-				Foreground(lipgloss.AdaptiveColor{Light: "2", Dark: "114"}).
+				Foreground(positiveColor).
 				Render(rendered)
 		}
 	}
@@ -378,10 +381,10 @@ func Step(out io.Writer, label string, run func() error) error {
 	fmt.Fprintf(out, "▸ %s …\n", label)
 	err := run()
 	status := "✓ готово"
-	style := lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "2", Dark: "114"}).Bold(true)
+	style := lipgloss.NewStyle().Foreground(positiveColor).Bold(true)
 	if err != nil {
 		status = fmt.Sprintf("✗ ошибка: %v", err)
-		style = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "1", Dark: "203"}).Bold(true)
+		style = lipgloss.NewStyle().Foreground(attentionColor).Bold(true)
 	}
 	if m == modeColor {
 		status = style.Render(status)
