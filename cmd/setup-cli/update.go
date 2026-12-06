@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/KARENETT/server/internal/setup"
@@ -90,19 +91,27 @@ func latestRelease(client *http.Client) (string, error) {
 	return release.Tag, nil
 }
 
-func isUpdateCommand(command string) bool {
-	return command == "check-updates" || command == "update" || command == "self-update"
-}
-
-func checkStartupUpdate(e *setup.Env) {
-	tag, err := latestRelease(startupHTTP)
+func autoUpdate(e *setup.Env, latest func() (string, error), install func(string) error, restart func() error) {
+	tag, err := latest()
 	if err != nil {
 		fmt.Fprintf(e.Err, "Не удалось проверить обновления setup-cli: %v\n", err)
 		return
 	}
-	if newer(version, tag) {
-		fmt.Fprintf(e.Err, "Доступно обновление setup-cli: %s → %s. Чтобы установить: sudo setup-cli update\n", version, tag)
+	if !newer(version, tag) {
+		return
 	}
+	fmt.Fprintf(e.Out, "Обновление setup-cli: %s → %s\n", version, tag)
+	if err := install(tag); err != nil {
+		fmt.Fprintf(e.Err, "Не удалось обновить setup-cli: %v\n", err)
+		return
+	}
+	if err := restart(); err != nil {
+		fmt.Fprintf(e.Err, "Версия %s установлена, но не запустилась: %v\n", tag, err)
+	}
+}
+
+func restartSetupCLI() error {
+	return syscall.Exec(binaryPath, os.Args, os.Environ())
 }
 
 func update(e *setup.Env, apply bool) error {
@@ -118,15 +127,19 @@ func update(e *setup.Env, apply bool) error {
 	if !apply {
 		return nil
 	}
-	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
-		return errors.New("поддерживается только Linux amd64 и arm64")
-	}
-	asset := "setup-cli-linux-" + runtime.GOARCH
-	if err := installRelease(releasesBase+tag+"/", asset, binaryPath); err != nil {
+	if err := installTag(tag); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.Out, "Установлена версия %s. Запустите setup-cli снова, чтобы перейти на неё.\n", tag)
 	return nil
+}
+
+func installTag(tag string) error {
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		return errors.New("поддерживается только Linux amd64 и arm64")
+	}
+	asset := "setup-cli-linux-" + runtime.GOARCH
+	return installRelease(releasesBase+tag+"/", asset, binaryPath)
 }
 
 func installRelease(base, asset, target string) error {

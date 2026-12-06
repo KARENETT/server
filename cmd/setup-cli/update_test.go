@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/KARENETT/server/internal/setup"
 )
 
 func TestInstallReleasePreservesOldBinaryOnVerificationFailure(t *testing.T) {
@@ -69,5 +73,44 @@ func TestNewer(t *testing.T) {
 		if got := newer(tc.have, tc.want); got != tc.isNew {
 			t.Errorf("newer(%q,%q)=%t, want %t", tc.have, tc.want, got, tc.isNew)
 		}
+	}
+}
+
+func TestAutoUpdate(t *testing.T) {
+	failure := errors.New("test failure")
+	for _, tc := range []struct {
+		name, tag                             string
+		checkErr, installErr, restartErr      error
+		wantInstall, wantRestart, wantWarning bool
+	}{
+		{name: "older release", tag: "v0.0.0"},
+		{name: "offline", checkErr: failure, wantWarning: true},
+		{name: "failed verification", tag: "v999.0.0", installErr: failure, wantInstall: true, wantWarning: true},
+		{name: "update and restart", tag: "v999.0.0", wantInstall: true, wantRestart: true},
+		{name: "failed restart", tag: "v999.0.0", restartErr: failure, wantInstall: true, wantRestart: true, wantWarning: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, warnings bytes.Buffer
+			e := &setup.Env{Out: &out, Err: &warnings}
+			installed, restarted := false, false
+			autoUpdate(e, func() (string, error) {
+				return tc.tag, tc.checkErr
+			}, func(tag string) error {
+				if tag != tc.tag {
+					t.Fatalf("installing %q, want %q", tag, tc.tag)
+				}
+				installed = true
+				return tc.installErr
+			}, func() error {
+				if !installed || tc.installErr != nil {
+					t.Fatal("restart before successful installation")
+				}
+				restarted = true
+				return tc.restartErr
+			})
+			if installed != tc.wantInstall || restarted != tc.wantRestart || (warnings.Len() != 0) != tc.wantWarning {
+				t.Fatalf("installed=%v restarted=%v warnings=%q", installed, restarted, warnings.String())
+			}
+		})
 	}
 }

@@ -13,12 +13,14 @@ import (
 	"github.com/KARENETT/server/internal/ui"
 )
 
-var version = "1.4.3-dev"
+var version = "1.4.4-dev"
 
 func main() {
 	e := &setup.Env{In: bufio.NewReader(os.Stdin), Input: os.Stdin, Out: os.Stdout, Err: os.Stderr, Home: os.Getenv("HOME")}
-	if len(os.Args) != 2 || !isUpdateCommand(os.Args[1]) {
-		checkStartupUpdate(e)
+	if len(os.Args) == 1 && os.Geteuid() == 0 && os.Getenv("SETUP_CLI_VERSION") == "" {
+		if executable, err := os.Executable(); err == nil && executable == binaryPath {
+			autoUpdate(e, func() (string, error) { return latestRelease(startupHTTP) }, installTag, restartSetupCLI)
+		}
 	}
 	if err := dispatch(e, os.Args[1:]); err != nil && !errors.Is(err, io.EOF) {
 		fmt.Fprintln(e.Err, "Ошибка:", err)
