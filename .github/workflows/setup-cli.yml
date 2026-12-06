@@ -1,0 +1,49 @@
+name: setup-cli
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - run: go vet ./...
+      - run: bash -n setup.sh
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build release artifacts
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir dist
+          for arch in amd64 arm64; do
+            GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME#v}" -o "dist/setup-cli-linux-$arch" ./cmd/setup-cli
+          done
+          (cd dist && sha256sum setup-cli-linux-amd64 setup-cli-linux-arm64 > SHA256SUMS)
+      - name: Publish binaries and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/setup-cli-linux-{amd64,arm64} dist/SHA256SUMS --verify-tag --generate-notes
