@@ -13,7 +13,7 @@ import (
 	"github.com/KARENETT/server/internal/ui"
 )
 
-var version = "1.4.4-dev"
+var version = "1.4.5-dev"
 
 func main() {
 	e := &setup.Env{In: bufio.NewReader(os.Stdin), Input: os.Stdin, Out: os.Stdout, Err: os.Stderr, Home: os.Getenv("HOME")}
@@ -116,6 +116,7 @@ func pick(e *setup.Env, title, subtitle string, choices []option) (option, error
 		}
 		for _, c := range choices {
 			if c.id == id {
+				ui.Clear(e.Out)
 				return c, nil
 			}
 		}
@@ -131,6 +132,7 @@ func showStep(e *setup.Env, label string, run func() error) error {
 		fmt.Fprintln(e.Err, "Ошибка:", err)
 	}
 	_, err := e.Prompt("Enter — вернуться в меню")
+	ui.Clear(e.Out)
 	return err
 }
 
@@ -142,6 +144,7 @@ func mainMenu(e *setup.Env) error {
 		{"7", "Установить Beszel Agent", "Мониторинг", ""}, {"0", "Выход", "", ""},
 	}
 	for {
+		ui.Clear(e.Out)
 		rows := make([][2]string, 0, 4)
 		for _, name := range []string{"remnanode", "caddy", "nginx", "beszel-agent"} {
 			state, err := e.Output("docker", "inspect", "--format", "{{.State.Status}}", name)
@@ -175,7 +178,7 @@ func mainMenu(e *setup.Env) error {
 		case "4":
 			err = showStep(e, c.label, func() error { return installAll(e, runAction) })
 		case "5":
-			err = showStep(e, c.label, func() error { return selective(e) })
+			err = selective(e)
 		case "6":
 			err = showStep(e, c.label, func() error { return update(e, true) })
 		case "7":
@@ -314,61 +317,45 @@ func confirmOptionalInstall(e *setup.Env, label string) bool {
 }
 
 func selective(e *setup.Env) error {
-	ids := []int{3, 4, 5, 6, 7, 8, 9, 10, 23, 11, 12, 13, 14, 15, 16, 21, 25}
-	available := make(map[int]option, len(ids)+2)
-	for i, id := range ids {
-		available[id] = serverOptions[i]
+	idsByOption := [...]int{3, 4, 5, 6, 7, 8, 9, 10, 23, 11, 12, 13, 14, 15, 16, 21, 25}
+	choices := make(map[string]option, len(idsByOption)+2)
+	for index, id := range idsByOption {
+		choices[strconv.Itoa(id)] = serverOptions[index]
 	}
-	available[24] = option{label: "Self-steal", action: "selfsteal"}
-	available[26] = option{label: "RemnaNode", action: "remnanode"}
-	for id := 1; id <= 26; id++ {
-		if c, ok := available[id]; ok {
-			fmt.Fprintf(e.Out, "  %2d  %s\n", id, c.label)
+	choices["24"] = option{label: "Self-steal", group: "Прочее", action: "selfsteal"}
+	choices["26"] = option{label: "RemnaNode", group: "Прочее", action: "remnanode"}
+
+	items := make([]ui.Item, 0, len(choices))
+	for n := 3; n <= 26; n++ {
+		id := strconv.Itoa(n)
+		if c, ok := choices[id]; ok {
+			items = append(items, ui.Item{ID: id, Label: c.label, Group: c.group})
 		}
 	}
-	line, err := e.Prompt("Номера или диапазоны через пробел (3 5-7):")
+	ids, err := ui.PickMany(e.In, e.Out, "Выборочная установка", "", items)
+	if errors.Is(err, ui.ErrCanceled) {
+		ui.Clear(e.Out)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	seen := make(map[int]bool)
-	for _, part := range strings.Fields(line) {
-		first, last, rangeOK := strings.Cut(part, "-")
-		a, err := strconv.Atoi(first)
-		b := a
-		if err == nil && rangeOK {
-			b, err = strconv.Atoi(last)
-		}
-		if err != nil || a < 1 || a > 26 || b < 1 || b > 26 {
-			fmt.Fprintln(e.Err, "Неверный номер:", part)
-			continue
-		}
-		step := 1
-		if a > b {
-			step = -1
-		}
-		for i := a; ; i += step {
-			if !seen[i] {
-				seen[i] = true
-				if c, ok := available[i]; ok {
-					switch c.action {
-					case "selfsteal":
-						err = e.Selfsteal("install")
-					case "remnanode":
-						err = e.Remnanode("install")
-					default:
-						err = runAction(e, c.action)
-					}
-					if err != nil {
-						return err
-					}
-				} else {
-					fmt.Fprintln(e.Err, "Нет пункта:", i)
-				}
+	ui.Clear(e.Out)
+	return showStep(e, "Выборочная установка", func() error {
+		for _, id := range ids {
+			var err error
+			switch action := choices[id].action; action {
+			case "selfsteal":
+				err = e.Selfsteal("install")
+			case "remnanode":
+				err = e.Remnanode("install")
+			default:
+				err = runAction(e, action)
 			}
-			if i == b {
-				break
+			if err != nil {
+				return err
 			}
 		}
-	}
-	return nil
+		return nil
+	})
 }

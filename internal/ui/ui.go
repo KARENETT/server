@@ -9,13 +9,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	"golang.org/x/term"
 )
 
-// ErrCanceled is returned by Pick on q or Ctrl+C.
+// ErrCanceled is returned by Pick and PickMany on q or Ctrl+C.
 var ErrCanceled = errors.New("выбор отменён")
 
 // Item is one selectable entry of a menu.
@@ -66,6 +68,15 @@ func Pick(in *bufio.Reader, out io.Writer, title, subtitle string, items []Item)
 		return pickKeyboard(in, out, m, width, title, subtitle, items)
 	}
 	return pickPrompt(in, out, title, subtitle, items)
+}
+
+// Clear wipes the visible screen for menu transitions. It only acts on a real
+// terminal (piped output is left untouched) and never erases scrollback.
+func Clear(out io.Writer) {
+	if !outTTY(out) {
+		return
+	}
+	fmt.Fprint(out, "\x1b[H\x1b[2J")
 }
 
 func inTTY(f *os.File) bool {
@@ -147,6 +158,7 @@ const (
 	minCardWidth  = 24
 	maxCardWidth  = 72
 	titleHelpText = "↑/↓ · номер + Enter · q — назад"
+	manyHelpText  = "↑/↓ · пробел — отметить · Enter — выполнить · q — отмена"
 )
 
 func truncateLabel(s string, limit int) string {
@@ -161,6 +173,15 @@ func truncateLabel(s string, limit int) string {
 }
 
 func renderMenu(m mode, width int, title, subtitle string, items []Item, sel int, typed string) string {
+	return renderCard(m, width, title, subtitle, items, sel, nil, typed, titleHelpText)
+}
+
+// renderMenuMany draws the same card with toggle marks keyed by item ID.
+func renderMenuMany(m mode, width int, title, subtitle string, items []Item, sel int, checked map[string]bool, typed string) string {
+	return renderCard(m, width, title, subtitle, items, sel, checked, typed, manyHelpText)
+}
+
+func renderCard(m mode, width int, title, subtitle string, items []Item, sel int, checked map[string]bool, typed, help string) string {
 	inner := max(1, min(width-5, maxCardWidth-4))
 	var body strings.Builder
 	prevGroup := ""
@@ -170,11 +191,7 @@ func renderMenu(m mode, width int, title, subtitle string, items []Item, sel int
 			body.WriteByte('\n')
 		}
 		prevGroup = it.Group
-		mark := "  "
-		if i == sel {
-			mark = "▸ "
-		}
-		text := truncateLabel(mark+it.ID+". "+it.Label, inner)
+		text := truncateLabel(itemMark(i == sel, checked != nil, checked[it.ID])+it.ID+". "+it.Label, inner)
 		if i == sel {
 			text = markStyle.Render(text)
 		}
@@ -190,70 +207,164 @@ func renderMenu(m mode, width int, title, subtitle string, items []Item, sel int
 	}
 	b.WriteString(borderNormal.Width(inner).Render(strings.TrimSuffix(body.String(), "\n")))
 	b.WriteByte('\n')
-	if m == modeColor {
+	if m != modePlain {
 		if typed != "" {
 			b.WriteString(markStyle.Render(truncateLabel("ввод: "+typed, inner)))
 		} else {
-			b.WriteString(subtitleStyle.Render(truncateLabel(titleHelpText, inner)))
+			b.WriteString(subtitleStyle.Render(truncateLabel(help, inner)))
 		}
 		b.WriteByte('\n')
 	}
 	return b.String()
 }
 
-func pickKeyboard(in *bufio.Reader, out io.Writer, m mode, width int, title, subtitle string, items []Item) (string, error) {
+// itemMark prefixes an item line: an arrow on the selected row and, in
+// multi-select mode, a checkbox with its current state.
+func itemMark(selected, multi, checked bool) string {
+	box := ""
+	if multi {
+		if checked {
+			box = "[x] "
+		} else {
+			box = "[ ] "
+		}
+	}
+	if selected {
+		return "▸ " + box
+	}
+	return "  " + box
+}
+
+// groupHeaders counts the group caption rows a rendered window will add.
+func groupHeaders(items []Item) int {
+	n, prev := 0, ""
+	for _, it := range items {
+		if it.Group != "" && it.Group != prev {
+			n++
+		}
+		prev = it.Group
+	}
+	return n
+}
+
+// frameRows counts the non-scrolling card rows: title, subtitle, the two
+// border rows and the hint line (hints stay visible under NO_COLOR too).
+func frameRows(subtitle string) int {
+	n := 4
+	if subtitle != "" {
+		n++
+	}
+	return n
+}
+
+// fitViewport sizes the visible window so items plus their group captions fit
+// the rows left over below the frame; the caller keeps the selection inside.
+func fitViewport(items []Item, first, avail int) int {
+	v := min(len(items)-first, max(1, avail))
+	for v > 1 && v+groupHeaders(items[first:first+v]) > avail {
+		v--
+	}
+	return v
+}
+
+// readKey normalizes one raw keypress: arrow sequences become j/k, control
+// bytes and letters pass through, ignored bytes come back as 0.
+func readKey(in *bufio.Reader) (byte, error) {
+	b, err := in.ReadByte()
+	if err != nil {
+		return 0, err
+	}
+	if b != 27 {
+		return b, nil
+	}
+	if b, err = in.ReadByte(); err != nil {
+		return 0, err
+	}
+	if b != '[' && b != 'O' {
+		return b, nil
+	}
+	if b, err = in.ReadByte(); err != nil {
+		return 0, err
+	}
+	switch b {
+	case 'A', 'D':
+		return 'k', nil
+	case 'B', 'C':
+		return 'j', nil
+	default:
+		return 0, nil
+	}
+}
+
+// redraw replaces the previously drawn frame in place, without touching
+// scrollback.
+func redraw(out io.Writer, frame string, lines *int) {
+	if *lines != 0 {
+		fmt.Fprintf(out, "\x1b[%dA\x1b[J", *lines)
+	}
+	fmt.Fprint(out, strings.ReplaceAll(frame, "\n", "\r\n"))
+	*lines = strings.Count(frame, "\n")
+}
+
+// keyboardSession holds the raw-mode state and the viewport budget shared by
+// Pick and PickMany; close restores the terminal and the cursor.
+type keyboardSession struct {
+	out    io.Writer
+	fd     int
+	old    *term.State
+	avail  int
+}
+
+func startKeyboard(out io.Writer, subtitle string) (*keyboardSession, error) {
 	fd := int(os.Stdin.Fd())
 	old, err := term.MakeRaw(fd)
 	if err != nil {
-		return pickPrompt(in, out, title, subtitle, items)
+		return nil, err
 	}
-	defer term.Restore(fd, old)
 	fmt.Fprint(out, "\x1b[?25l")
-	defer fmt.Fprint(out, "\x1b[?25h")
-
 	height := 24
 	if _, h, err := term.GetSize(fd); err == nil && h > 0 {
 		height = h
 	}
-	visible := min(len(items), max(1, (height-7)/2))
-	selected, first, lines := 0, 0, 0
-	typed := ""
+	return &keyboardSession{out: out, fd: fd, old: old,
+		avail: max(1, height-frameRows(subtitle)-1)}, nil
+}
+
+func (k *keyboardSession) close() {
+	fmt.Fprint(k.out, "\x1b[?25h")
+	term.Restore(k.fd, k.old)
+}
+
+// scroll slides the window so selected stays visible and reports its bounds.
+func (k *keyboardSession) scroll(items []Item, selected, first int) (visible, newFirst int) {
+	first = min(first, selected)
+	for {
+		visible = fitViewport(items, first, k.avail)
+		if selected < first+visible {
+			return visible, first
+		}
+		first++
+	}
+}
+
+func pickKeyboard(in *bufio.Reader, out io.Writer, m mode, width int, title, subtitle string, items []Item) (string, error) {
+	kb, err := startKeyboard(out, subtitle)
+	if err != nil {
+		return pickPrompt(in, out, title, subtitle, items)
+	}
+	defer kb.close()
+	lines, first, selected, typed := 0, 0, 0, ""
 	render := func() {
-		if selected < first {
-			first = selected
-		} else if selected >= first+visible {
-			first = selected - visible + 1
-		}
+		visible, f := kb.scroll(items, selected, first)
+		first = f
 		frame := renderMenu(m, width, title, subtitle, items[first:first+visible], selected-first, typed)
-		if lines != 0 {
-			fmt.Fprintf(out, "\x1b[%dA\x1b[J", lines)
-		}
-		fmt.Fprint(out, strings.ReplaceAll(frame, "\n", "\r\n"))
-		lines = strings.Count(frame, "\n")
+		redraw(out, frame, &lines)
 	}
 	render()
-	escape := 0
 	for {
-		key, err := in.ReadByte()
+		key, err := readKey(in)
 		if err != nil {
 			return "", err
-		}
-		if escape == 1 {
-			escape = 0
-			if key == '[' || key == 'O' {
-				escape = 2
-				continue
-			}
-		} else if escape == 2 {
-			escape = 0
-			switch key {
-			case 'A', 'D':
-				key = 'k'
-			case 'B', 'C':
-				key = 'j'
-			default:
-				continue
-			}
 		}
 		switch {
 		case key == '\r' || key == '\n':
@@ -268,9 +379,6 @@ func pickKeyboard(in *bufio.Reader, out io.Writer, m mode, width int, title, sub
 			typed = ""
 		case key == 'q' || key == 'Q' || key == 3:
 			return "", ErrCanceled
-		case key == 27:
-			escape = 1
-			continue
 		case (key == 127 || key == 8) && typed != "":
 			typed = typed[:len(typed)-1]
 		case key >= '0' && key <= '9' && len(typed) < 4:
@@ -286,6 +394,233 @@ func pickKeyboard(in *bufio.Reader, out io.Writer, m mode, width int, title, sub
 		}
 		render()
 	}
+}
+
+// --- multi-select picking ----------------------------------------------------
+
+// PickMany renders a multi-select menu and returns the chosen item IDs.
+// In a real terminal the user moves with ↑/↓ or j/k, toggles rows with Space,
+// and confirms with Enter. Typed numbers and ranges are added to any marked
+// rows on confirmation. With piped input, one line of numbers is enough.
+// In both modes q cancels without applying anything.
+func PickMany(in *bufio.Reader, out io.Writer, title, subtitle string, items []Item) ([]string, error) {
+	if len(items) == 0 {
+		return nil, fmt.Errorf("нет доступных пунктов")
+	}
+	m, width := detect(out)
+	if m == modePlain || in == nil {
+		return pickPromptMany(in, out, title, subtitle, items)
+	}
+	// Raw keyboard mode only when both stdin and stdout are real TTYs;
+	// otherwise fall back to the line prompt on the passed reader.
+	if inTTY(os.Stdin) && outTTY(out) {
+		return pickKeyboardMany(in, out, m, width, title, subtitle, items)
+	}
+	return pickPromptMany(in, out, title, subtitle, items)
+}
+
+// checkedIDs collects marked items in menu order.
+func checkedIDs(items []Item, checked map[string]bool) []string {
+	ids := make([]string, 0, len(checked))
+	for _, it := range items {
+		if checked[it.ID] {
+			ids = append(ids, it.ID)
+		}
+	}
+	return ids
+}
+
+func pickKeyboardMany(in *bufio.Reader, out io.Writer, m mode, width int, title, subtitle string, items []Item) ([]string, error) {
+	kb, err := startKeyboard(out, subtitle)
+	if err != nil {
+		return pickPromptMany(in, out, title, subtitle, items)
+	}
+	defer kb.close()
+	lines, first, selected := 0, 0, 0
+	checked := make(map[string]bool)
+	typed := ""
+	render := func() {
+		visible, f := kb.scroll(items, selected, first)
+		first = f
+		frame := renderMenuMany(m, width, title, subtitle, items[first:first+visible], selected-first, checked, typed)
+		redraw(out, frame, &lines)
+	}
+	render()
+	for {
+		key, err := readKey(in)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case key == '\r' || key == '\n':
+			if typed != "" {
+				ids, warnings := parseIDs(items, typed)
+				if len(ids) == 0 || len(warnings) > 0 {
+					continue
+				}
+				for _, id := range checkedIDs(items, checked) {
+					if !slices.Contains(ids, id) {
+						ids = append(ids, id)
+					}
+				}
+				return ids, nil
+			} else if ids := checkedIDs(items, checked); len(ids) > 0 {
+				return ids, nil
+			} else {
+				continue
+			}
+		case key == 'q' || key == 'Q' || key == 3:
+			return nil, ErrCanceled
+		case key == ' ':
+			if typed == "" {
+				id := items[selected].ID
+				if checked[id] {
+					delete(checked, id)
+				} else {
+					checked[id] = true
+				}
+			} else if len(typed) < 80 && !strings.HasSuffix(typed, " ") {
+				typed += " "
+			}
+		case (key == 127 || key == 8) && typed != "":
+			typed = typed[:len(typed)-1]
+		case len(typed) < 80 && (key >= '0' && key <= '9' || key == '-' && typed != ""):
+			typed += string(key)
+		case key == 'j':
+			typed = ""
+			selected = (selected + 1) % len(items)
+		case key == 'k':
+			typed = ""
+			selected = (selected - 1 + len(items)) % len(items)
+		default:
+			continue
+		}
+		render()
+	}
+}
+
+func pickPromptMany(in *bufio.Reader, out io.Writer, title, subtitle string, items []Item) ([]string, error) {
+	m, width := detect(out)
+	if m == modePlain {
+		fmt.Fprintln(out, title)
+		if subtitle != "" {
+			fmt.Fprintln(out, subtitle)
+		}
+		fmt.Fprintln(out)
+		for i, it := range items {
+			if i == 0 || items[i-1].Group != it.Group {
+				if it.Group != "" {
+					fmt.Fprintf(out, "%s:\n", it.Group)
+				}
+			}
+			fmt.Fprintf(out, "  %s) %s\n", it.ID, it.Label)
+		}
+		fmt.Fprintln(out)
+	} else {
+		// Terminal output but line-based input: show the same boxed card.
+		fmt.Fprint(out, renderMenuMany(m, width, title, subtitle, items, -1, nil, ""))
+	}
+	for {
+		if in == nil {
+			return nil, fmt.Errorf("нет источника ввода")
+		}
+		line, err := in.ReadString('\n')
+		if errors.Is(err, io.EOF) && strings.TrimSpace(line) != "" {
+			err = nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if strings.EqualFold(strings.TrimSpace(line), "q") {
+			return nil, ErrCanceled
+		}
+		ids, warnings := parseIDs(items, line)
+		for _, w := range warnings {
+			fmt.Fprintln(out, w)
+		}
+		if len(ids) > 0 {
+			return ids, nil
+		}
+		fmt.Fprint(out, "Введите номера или диапазоны (3 5-7): ")
+	}
+}
+
+// parseNum accepts plain digit strings only, so negatives and signs like
+// "3--2" never resolve into unexpected items.
+func parseNum(s string) (int, bool) {
+	if s == "" {
+		return 0, false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(s)
+	return n, err == nil
+}
+
+// parseIDs expands one prompt line into item IDs: numeric IDs and a-b ranges
+// clamped to the offered span. Input order is preserved, duplicates ignored,
+// and unrecognized tokens are reported instead of resolving to other items.
+func parseIDs(items []Item, line string) (ids []string, warnings []string) {
+	byID := make(map[string]int, len(items))
+	lo, hi := 0, 0
+	for i, it := range items {
+		byID[it.ID] = i
+		if n, ok := parseNum(it.ID); ok {
+			if lo == 0 || n < lo {
+				lo = n
+			}
+			if n > hi {
+				hi = n
+			}
+		}
+	}
+	add := func(id string) bool {
+		if _, ok := byID[id]; !ok {
+			return false
+		}
+		for _, seen := range ids {
+			if seen == id {
+				return true
+			}
+		}
+		ids = append(ids, id)
+		return true
+	}
+	for _, part := range strings.Fields(line) {
+		if _, ok := parseNum(part); ok {
+			if !add(part) {
+				warnings = append(warnings, "Нет пункта: "+part)
+			}
+			continue
+		}
+		first, last, isRange := strings.Cut(part, "-")
+		a, okA := parseNum(first)
+		b, okB := parseNum(last)
+		if !isRange || !okA || !okB {
+			warnings = append(warnings, "Неверный номер: "+part)
+			continue
+		}
+		descending := a > b
+		start, end := max(lo, min(a, b)), min(hi, max(a, b))
+		found := false
+		for i := start; i <= end; i++ {
+			n := i
+			if descending {
+				n = end - (i - start)
+			}
+			found = add(strconv.Itoa(n)) || found
+			if i == end {
+				break
+			}
+		}
+		if !found {
+			warnings = append(warnings, "Нет пунктов: "+part)
+		}
+	}
+	return ids, warnings
 }
 
 // --- status rendering -------------------------------------------------------
