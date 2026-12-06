@@ -138,9 +138,9 @@ func TestPickerGroupedDigitsJumpTogether(t *testing.T) {
 	testRenderer()
 	m, err := parseMenu(strings.NewReader(nulJoin(
 		frameIntro("Меню"), "prompt", "",
-		"4", " 4. A", "normal",
-		"20", "20. B", "normal",
-		"0", " 0. Выход", "normal",
+		"4", "A", "normal",
+		"20", "B", "normal",
+		"0", "Выход", "normal",
 	)))
 	if err != nil {
 		t.Fatalf("parse: %v", err)

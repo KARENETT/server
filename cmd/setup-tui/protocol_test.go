@@ -28,10 +28,10 @@ func validMenuPayload() string {
 		"Выберите пункт",
 		"\x1b[1;92mподвал\x1b[0m",
 		"", "Сервер", "normal",
-		"1", " 1. Настройки", "normal",
-		"4", " 4. Beszel", "accent",
-		"7", " 7. Обновить", "warning",
-		"0", " 0. Выход", "normal",
+		"1", "Настройки", "normal",
+		"4", "Beszel", "accent",
+		"7", "Обновить", "warning",
+		"0", "Выход", "normal",
 	)
 }
 
@@ -46,23 +46,23 @@ func TestParseMenuValid(t *testing.T) {
 	if title, status := m.titleAndStatus(); title != "KARENET · v2.1.0 — Меню" || status != "Статус: ок" {
 		t.Errorf("title/status mismatch: %q %q", title, status)
 	}
-	if len(m.items) != 4 {
-		t.Fatalf("want 4 selectable items, got %d", len(m.items))
+	if len(m.items) != 5 {
+		t.Fatalf("want 5 rows (heading + 4 items), got %d", len(m.items))
 	}
-	// The group header folds into the first item of the group.
-	if m.items[0].group != "Сервер" {
-		t.Errorf("first item should carry group prefix, got %q", m.items[0].group)
+	// The group header is a standalone nonselectable heading row.
+	if m.items[0].id != "" || m.items[0].label != "Сервер" {
+		t.Errorf("first row should be the heading, got id=%q label=%q", m.items[0].id, m.items[0].label)
 	}
-	if m.items[1].group != "" {
-		t.Errorf("later items must not inherit the group, got %q", m.items[1].group)
+	if m.items[1].id != "1" || m.items[1].label != "Настройки" {
+		t.Errorf("second row should be selectable, got id=%q label=%q", m.items[1].id, m.items[1].label)
 	}
 	for _, e := range m.items {
-		if !m.hasID(e.id) {
+		if e.id != "" && !m.hasID(e.id) {
 			t.Errorf("hasID(%q) false", e.id)
 		}
 	}
-	if m.hasID("9") {
-		t.Error("hasID(9) should be false")
+	if m.hasID("9") || m.hasID("") {
+		t.Error("hasID should reject unknown and heading IDs")
 	}
 }
 

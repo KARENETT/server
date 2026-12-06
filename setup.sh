@@ -10,7 +10,7 @@ case "$SCRIPT_SOURCE" in
     *) SCRIPT_SOURCE="$(readlink -f -- "$SCRIPT_SOURCE" 2>/dev/null || printf '%s' "$SCRIPT_SOURCE")" ;;
 esac
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" 2>/dev/null && pwd || pwd)"
-SCRIPT_VERSION="2.2.0"
+SCRIPT_VERSION="2.2.1"
 
 LANGUAGE="ru"
 export LANGUAGE
@@ -562,7 +562,7 @@ menu_group() {
 menu_item() {
     local id="$1" label="$2" color="${3:-}"
     menu_ids+=("$id")
-    menu_labels+=("$(printf '%2s. %s' "$id" "$label")")
+    menu_labels+=("$label")
     menu_colors+=("$color")
 }
 
@@ -616,7 +616,13 @@ menu_pick() {
 
     if [[ ! -t 0 || ! -t 1 || -z "${TERM:-}" || "$TERM" == dumb ]]; then
         printf '%s\n\n' "$menu_intro"
-        printf '   %s\n' "${menu_labels[@]}"
+        for i in "${!menu_ids[@]}"; do
+            if [[ -z "${menu_ids[i]}" ]]; then
+                printf '%s\n' "${menu_labels[i]}"
+            else
+                printf ' %s %s\n' "${menu_ids[i]}" "${menu_labels[i]}"
+            fi
+        done
         if [[ -n "$menu_footer" ]]; then printf '\n%s\n' "$menu_footer"; fi
         read -rp "${PROMPT_PREFIX} $prompt " choice
         return
@@ -660,11 +666,11 @@ menu_pick() {
         printf '%s\n' "$menu_intro"
         for ((i = start; i < start + page && i < ${#menu_ids[@]}; i++)); do
             if [[ -z "${menu_ids[i]}" ]]; then
-                printf '%b   %s%b\n' "${menu_colors[i]}" "${menu_labels[i]}" "$NC"
+                printf '%b%s%b\n' "${menu_colors[i]}" "${menu_labels[i]}" "$NC"
             elif [[ "$i" == "$active" ]]; then
-                printf '%s▸%s  %s\n' "$ACCENT" "$NC" "${menu_labels[i]}"
+                printf '%s▸ %s%s %s\n' "$ACCENT" "$NC" "${menu_ids[i]}" "${menu_labels[i]}"
             else
-                printf '%b   %s%b\n' "${menu_colors[i]}" "${menu_labels[i]}" "$NC"
+                printf '%b %s %s%b\n' "${menu_colors[i]}" "${menu_ids[i]}" "${menu_labels[i]}" "$NC"
             fi
         done
         printf '\n%s↑/↓ или номер пункта · Enter — выбрать%s\n' "$GRAY" "$NC"
@@ -738,9 +744,9 @@ show_menu() {
         "$(printf '%-12s %s' "$(t status_caddy_label)" "$(t "status_$(menu_container_state caddy "$docker_available")")")" \
         "$(printf '%-12s %s' "$(t status_nginx_label)" "$(t "status_$(menu_container_state nginx "$docker_available")")")")"
     menu_group category_services
-    menu_item 1 "$(t opt_server_settings) →" "$ACCENT"
-    menu_item 2 "$(t opt_remnanode_settings) →" "$ACCENT"
-    menu_item 3 "$(t opt_selfsteal_settings) →" "$ACCENT"
+    menu_item 1 "$(t opt_server_settings)" "$ACCENT"
+    menu_item 2 "$(t opt_remnanode_settings)" "$ACCENT"
+    menu_item 3 "$(t opt_selfsteal_settings)" "$ACCENT"
     menu_item 4 "$(t opt_beszel_install)"
     menu_group category_quick
     menu_item 5 "$(t opt_1)"
@@ -935,9 +941,6 @@ selfsteal_settings_menu() {
 
 main() {
     local choice
-    log "=========================================="
-    log "$(t startup_title)"
-    log "=========================================="
     while true; do
         menu_pick show_menu "$(t choose_item)" || return 1
         echo ""
@@ -956,7 +959,7 @@ main() {
                 self_update_script --restart-menu || true
                 read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1
                 ;;
-            0) log "$(t exit_log)"; exit 0 ;;
+            0) exit 0 ;;
             *) error "$(t invalid_choice)" || true; read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1 ;;
         esac
     done

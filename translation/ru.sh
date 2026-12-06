@@ -3,15 +3,15 @@
 translate_ru() {
     local key="$1"
     case "$key" in
-        category_quick) echo "🚀 Быстрый старт" ;;
-        category_system) echo "🛠️ Система" ;;
-        category_security) echo "🔐 Безопасность" ;;
-        category_dev) echo "💻 Среда разработки" ;;
-        category_performance) echo "⚡ Производительность" ;;
-        category_misc) echo "📦 Прочее" ;;
-        category_services) echo "⚙️ Управление" ;;
-        category_remnanode) echo "🚀 RemnaNode" ;;
-        category_selfsteal) echo "🌐 Self-steal" ;;
+        category_quick) echo "✦ Быстрый старт" ;;
+        category_system) echo "⚙ Система" ;;
+        category_security) echo "⚿ Безопасность" ;;
+        category_dev) echo "⌨ Среда разработки" ;;
+        category_performance) echo "↯ Производительность" ;;
+        category_misc) echo "▣ Прочее" ;;
+        category_services) echo "☰ Управление" ;;
+        category_remnanode) echo "◆ RemnaNode" ;;
+        category_selfsteal) echo "◎ Self-steal" ;;
         main_menu_title) echo "Главное меню" ;;
         server_menu_title) echo "Настройки сервера" ;;
         remnanode_menu_title) echo "Настройки RemnaNode" ;;
@@ -70,7 +70,7 @@ translate_ru() {
         opt_25) echo "Установить Psiphon (регион DE)" ;;
         opt_26) echo "Установить/обновить RemnaNode" ;;
         opt_23_installed) echo "Блокировка торрентов уже установлена" ;;
-        opt_0) echo "🚪 Выйти в терминал" ;;
+        opt_0) echo "⎋ Выйти в терминал" ;;
         choose_item) echo "Выберите пункт:" ;;
 
         install_all_title) echo "Полная установка и настройка сервера" ;;
@@ -82,7 +82,6 @@ translate_ru() {
         post_steps_title) echo "Для применения всех изменений необходимо:" ;;
         post_step_shell) echo "Перелогиниться или выполнить: exec zsh" ;;
         post_step_docker) echo "Проверить Docker: newgrp docker && docker run hello-world" ;;
-        startup_title) echo "Запуск скрипта установки и настройки" ;;
         version_label) echo "Версия" ;;
         quick_launch) echo "Быстрый запуск" ;;
         selective_title) echo "Выборочная установка" ;;
@@ -280,11 +279,11 @@ translate_ru() {
         ds_guard_installing) echo "Установка блокировки торрентов (ds-guard)..." ;;
         ds_guard_done) echo "Блокировка торрентов установлена" ;;
         ds_guard_failed) echo "Не удалось установить блокировку торрентов" ;;
-        category_install) echo "📥 Установка" ;;
-        category_manage) echo "⚙️ Управление" ;;
-        category_monitor) echo "🔎 Диагностика и логи" ;;
-        category_updates) echo "🔄 Обновления" ;;
-        category_ssl) echo "🔒 SSL-сертификаты" ;;
+        category_install) echo "↧ Установка" ;;
+        category_manage) echo "☰ Управление" ;;
+        category_monitor) echo "◉ Диагностика и логи" ;;
+        category_updates) echo "⟳ Обновления" ;;
+        category_ssl) echo "⛨ SSL-сертификаты" ;;
         status_restarting) echo "Перезапускается" ;;
         status_unknown) echo "неизвестно" ;;
         opt_remnanode_install) echo "Установить RemnaNode" ;;
@@ -374,7 +373,6 @@ translate_ru() {
 
         invalid_choice) echo "Неверный выбор. Попробуйте снова." ;;
         press_enter) echo "Нажмите клавишу Enter для продолжения..." ;;
-        exit_log) echo "Выход из программы" ;;
         *) echo "$key" ;;
     esac
 }

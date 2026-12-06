@@ -178,10 +178,10 @@ func statusTone(s string) lipgloss.TerminalColor {
 // picker is the Bubble Tea model of one open menu.
 type picker struct {
 	menu   *menu
-	ids    []string // item index -> item ID
-	sel    int      // highlighted item index
-	digits string   // typed digits awaiting Enter
-	choice string   // ID confirmed with Enter, empty until then
+	sels   []int // item indices of the selectable rows
+	sel    int   // highlighted position in sels
+	digits string // typed digits awaiting Enter
+	choice string // ID confirmed with Enter, empty until then
 	quit   bool
 	width  int
 	height int
@@ -191,8 +191,10 @@ type picker struct {
 // initialized (initRenderer or a test renderer).
 func newPicker(m *menu) *picker {
 	p := &picker{menu: m}
-	for _, e := range m.items {
-		p.ids = append(p.ids, e.id)
+	for i, e := range m.items {
+		if e.id != "" {
+			p.sels = append(p.sels, i)
+		}
 	}
 	return p
 }
@@ -216,8 +218,8 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // key preserves the Bash menu's keyboard behavior: digits jump to an exact
 // ID, Backspace edits them, Enter confirms the typed ID or the highlighted
-// row, arrows cycle with wrap-around and clear typed digits, Esc/q/Ctrl+C
-// back out.
+// row, arrows cycle through the selectable items with wrap-around and clear
+// typed digits, Esc/q/Ctrl+C back out. Group headings are skipped.
 func (p *picker) key(msg tea.KeyMsg) {
 	switch msg.Type {
 	case tea.KeyRunes:
@@ -243,16 +245,20 @@ func (p *picker) key(msg tea.KeyMsg) {
 			p.jumpToTyped()
 		}
 	case tea.KeyUp:
-		p.digits = ""
-		p.sel = (p.sel - 1 + len(p.ids)) % len(p.ids)
+		if n := len(p.sels); n > 0 {
+			p.digits = ""
+			p.sel = (p.sel - 1 + n) % n
+		}
 	case tea.KeyDown:
-		p.digits = ""
-		p.sel = (p.sel + 1) % len(p.ids)
+		if n := len(p.sels); n > 0 {
+			p.digits = ""
+			p.sel = (p.sel + 1) % n
+		}
 	case tea.KeyEnter:
 		if p.digits != "" {
 			p.confirm(p.digits)
 		} else {
-			p.confirm(p.ids[p.sel])
+			p.confirm(p.menu.items[p.sels[p.sel]].id)
 		}
 	case tea.KeyEsc, tea.KeyCtrlC:
 		p.stop(true)
@@ -264,8 +270,8 @@ func (p *picker) jumpToTyped() {
 	if p.digits == "" || !p.menu.hasID(p.digits) {
 		return
 	}
-	for i, id := range p.ids {
-		if id == p.digits {
+	for i, item := range p.sels {
+		if p.menu.items[item].id == p.digits {
 			p.sel = i
 			return
 		}
@@ -320,22 +326,6 @@ func runPicker(m *menu) string {
 	return chooseQuit
 }
 
-// splitRow takes a Bash label (" 1. Настройки", "10. Сеть") and returns the
-// number and the text after it. Unparseable labels render whole.
-func splitRow(label string) (num, text string, ok bool) {
-	i := strings.Index(label, ". ")
-	if i < 0 {
-		return "", label, false
-	}
-	num = strings.TrimSpace(label[:i])
-	for _, r := range num {
-		if r < '0' || r > '9' {
-			return "", label, false
-		}
-	}
-	return num, label[i+2:], true
-}
-
 // truncated cuts rendered content to width cells per line (multi-line
 // blocks stay intact), keeping escape sequences.
 func truncated(s string, width int) string {
@@ -349,39 +339,36 @@ func truncated(s string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
-// renderRows draws the item window: numbers aligned in a fixed column,
-// group prefixes subdued, protocol tones semantic, gold pointer on the
+// renderRows draws the item window: group headings as standalone subdued
+// rows, selectable rows as `▸ 2 Настройки RemnaNode` with the numbers
+// aligned in a fixed column, protocol tones semantic, gold pointer on the
 // cursor row. Without colors the pointer alone marks the selection.
 func (p *picker) renderRows(start, end, width int) []string {
 	var out []string
 	for i := start; i < end; i++ {
 		e := p.menu.items[i]
-		num, text, ok := splitRow(e.label)
-		if !ok {
-			out = append(out, truncated(p.rowLabel("", e.label, i), width))
+		if e.id == "" {
+			out = append(out, truncated(style().Bold(true).Foreground(pal.dim).Render(e.label), width))
 			continue
 		}
-		if e.group != "" {
-			text = style().Foreground(pal.dim).Render(e.group+" ·") + " " + text
-		}
-		numCol := style().Width(3).Align(lipgloss.Right).Render(num)
-		out = append(out, truncated(p.rowLabel(numCol+" ", text, i), width))
+		numCol := style().Foreground(pal.key).Render(e.id)
+		out = append(out, truncated(p.rowLabel(numCol, e.label, i), width))
 	}
 	return out
 }
 
-// rowLabel composes one row with the pointer and tone colors.
+// rowLabel composes one selectable row: the pointer (a gold ▸ or a blank
+// cell), then the left-aligned number, then the text.
 func (p *picker) rowLabel(numCol, text string, i int) string {
 	e := p.menu.items[i]
 	var pointer string
-	switch i {
-	case p.sel:
-		pointer = style().Bold(true).Foreground(pal.accent).Render("▸ ")
-	default:
-		pointer = "  "
+	if i == p.sels[p.sel] {
+		pointer = style().Bold(true).Foreground(pal.accent).Render("▸")
+	} else {
+		pointer = " "
 	}
-	if i == p.sel {
-		return pointer + numCol + style().Bold(true).Render(text)
+	if i == p.sels[p.sel] {
+		return pointer + " " + numCol + " " + style().Bold(true).Render(text)
 	}
 	textStyle := style()
 	switch e.tone {
@@ -392,7 +379,7 @@ func (p *picker) rowLabel(numCol, text string, i int) string {
 	case toneDanger:
 		textStyle = textStyle.Foreground(pal.bad)
 	}
-	return pointer + style().Foreground(pal.key).Render(numCol) + textStyle.Render(text)
+	return pointer + " " + numCol + " " + textStyle.Render(text)
 }
 
 // keyboardBar renders the one-line keyboard bar: the Bash prompt, typed
@@ -488,25 +475,35 @@ func (p *picker) View() string {
 	return strings.Join(lines, "\n")
 }
 
-// itemWindow keeps the highlighted row visible within a page of rows, like
-// the Bash pager does.
+// itemWindow keeps the highlighted selectable row visible within a page of
+// rows, like the Bash pager does. The page counts every row, group headings
+// included, so the highlighted action stays on screen on short PTYs; when
+// room allows, the heading above the selection joins the window.
 func (p *picker) itemWindow(page int) (start, end int) {
-	if page > len(p.ids) {
-		page = len(p.ids)
+	rows := len(p.menu.items)
+	if page > rows {
+		page = rows
 	}
-	if p.sel >= len(p.ids) {
-		p.sel = len(p.ids) - 1
+	if p.sel >= len(p.sels) {
+		p.sel = len(p.sels) - 1
 	}
 	if p.sel < 0 {
 		p.sel = 0
 	}
+	if len(p.sels) == 0 {
+		return 0, rows
+	}
+	target := p.sels[p.sel]
 	start = 0
-	if p.sel >= page {
-		start = p.sel - page + 1
+	if target >= page {
+		start = target - page + 1
+	}
+	if start > 0 && start <= target && p.menu.items[start-1].id == "" && target-start < page-1 {
+		start-- // keep the selection's group heading in view
 	}
 	end = start + page
-	if end > len(p.ids) {
-		end = len(p.ids)
+	if end > rows {
+		end = rows
 	}
 	return start, end
 }

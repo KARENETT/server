@@ -24,10 +24,10 @@ func payloadFor(intro, footer string) string {
 		"Выберите пункт",
 		footer,
 		"", "Сервер", "normal",
-		"1", " 1. Настройки", "normal",
-		"4", " 4. Beszel", "accent",
-		"7", " 7. Обновить", "warning",
-		"0", " 0. Выход", "danger",
+		"1", "Настройки", "normal",
+		"4", "Beszel", "accent",
+		"7", "Обновить", "warning",
+		"0", "Выход", "danger",
 	)
 }
 
@@ -36,9 +36,9 @@ func payloadFor(intro, footer string) string {
 func manyItemsPayload(count int) string {
 	fields := []string{frameIntro("Меню"), "prompt", ""}
 	for i := 1; i <= count; i++ {
-		fields = append(fields, fmt.Sprint(i), fmt.Sprintf("%2d. Пункт %d", i, i), "normal")
+		fields = append(fields, fmt.Sprint(i), fmt.Sprintf("Пункт %d", i), "normal")
 	}
-	fields = append(fields, "0", " 0. Выход", "normal")
+	fields = append(fields, "0", "Выход", "normal")
 	return nulJoin(fields...)
 }
 
@@ -132,6 +132,103 @@ func TestPickerPageWindowFollowsSelection(t *testing.T) {
 	}
 	if strings.Contains(bottom, "Пункт 1") {
 		t.Errorf("first item should scroll off when the cursor reaches the bottom:\n%s", bottom)
+	}
+}
+
+// groupedPayload builds a menu with two groups; group 2's items overflow a
+// short page so the window must scroll past the headings.
+func groupedPayload() string {
+	fields := []string{frameIntro("Меню"), "prompt", "",
+		"", "Управление", "normal",
+		"1", "Один", "normal",
+		"2", "Два", "normal",
+		"", "Диагностика", "normal",
+		"5", "Пять", "normal",
+		"6", "Шесть", "normal",
+		"7", "Семь", "normal",
+		"8", "Восемь", "normal",
+		"9", "Девять", "normal",
+		"10", "Десять", "normal",
+		"0", "Выход", "normal",
+	}
+	return nulJoin(fields...)
+}
+
+func TestPickerHeadingIsStandaloneRow(t *testing.T) {
+	p := openForView(t, 100, 30, payloadFor(frameIntro("Меню"), ""))
+	view := stripANSI(p.View())
+	if !strings.Contains(view, "\nСервер\n") {
+		t.Errorf("group heading must render as its own row above the items:\n%s", view)
+	}
+	if strings.Contains(view, "Сервер ·") {
+		t.Errorf("heading must not be folded into the first item:\n%s", view)
+	}
+}
+
+func TestPickerArrowsSkipHeadings(t *testing.T) {
+	testRenderer()
+	m, err := parseMenu(strings.NewReader(groupedPayload()))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	p := newPicker(m)
+	p.width, p.height = 100, 30
+	// One down from item 1 lands on item 2, not on the Диагностика heading.
+	next, _ := p.Update(keyPress(tea.KeyDown))
+	p = next.(*picker)
+	if got := p.menu.items[p.sels[p.sel]].id; got != "2" {
+		t.Errorf("down from first item must stay selectable, got id %q", got)
+	}
+	// One up from the first item wraps to the quit item.
+	q := newPicker(m)
+	q.width, q.height = 100, 30
+	next, _ = q.Update(keyPress(tea.KeyUp))
+	q = next.(*picker)
+	if got := q.menu.items[q.sels[q.sel]].id; got != "0" {
+		t.Errorf("up from first item must wrap to the quit item, got id %q", got)
+	}
+}
+
+func TestPickerTightRowFormat(t *testing.T) {
+	p := openForView(t, 100, 30, payloadFor(frameIntro("Меню"), ""))
+	rows := strings.Split(stripANSI(p.View()), "\n")
+	for _, r := range rows {
+		switch {
+		case strings.Contains(r, "Настройки"):
+			if r != "▸ 1 Настройки" {
+				t.Errorf("selected row format: got %q", r)
+			}
+		case strings.Contains(r, "Beszel"):
+			if r != "  4 Beszel" {
+				t.Errorf("unselected row format: got %q", r)
+			}
+		case strings.Contains(r, "Десять"):
+			if r != "  10 Десять" {
+				t.Errorf("two-digit row keeps one space: got %q", r)
+			}
+		}
+	}
+}
+
+func TestPickerShortScreenKeepsSelectionVisible(t *testing.T) {
+	testRenderer()
+	m, _ := parseMenu(strings.NewReader(groupedPayload()))
+	p := newPicker(m)
+	p.width, p.height = 100, 8
+	// Jump to the last selectable item, then look at the window.
+	for i, s := range p.sels {
+		if p.menu.items[s].id == "0" {
+			p.sel = i
+		}
+	}
+	start, end := p.itemWindow(2)
+	target := p.sels[p.sel]
+	if !(start <= target && target < end) {
+		t.Errorf("selection must stay in a 2-row window, got [%d,%d) target %d", start, end, target)
+	}
+	view := stripANSI(p.View())
+	if !strings.Contains(view, "Выход") {
+		t.Errorf("selected action must stay visible on a short screen:\n%s", view)
 	}
 }
 

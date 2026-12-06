@@ -28,13 +28,12 @@ var validTones = map[string]bool{
 	toneNormal: true, toneAccent: true, toneWarning: true, toneDanger: true,
 }
 
-// entry is one selectable menu row. Group headers (empty ID in the protocol)
-// never appear here: they are folded into the first item of their group.
+// entry is one menu row. Selectable rows carry a numeric ID; group headers
+// (empty ID in the protocol) are standalone nonselectable heading rows.
 type entry struct {
-	id    string
+	id    string // empty for a group heading
 	label string
 	tone  string
-	group string // non-empty when this item opens a group
 }
 
 // menu is the parsed stdin protocol payload.
@@ -92,7 +91,6 @@ func parseMenu(r io.Reader) (*menu, error) {
 		return nil, errTruncated
 	}
 	seen := make(map[string]bool)
-	pendingGroup := ""
 	for i := 0; i < len(body); i += 3 {
 		id := string(body[i])
 		label := string(body[i+1])
@@ -105,9 +103,8 @@ func parseMenu(r io.Reader) (*menu, error) {
 			return nil, errAt(field+2, errBadTone)
 		}
 		if id == "" {
-			// Group header: its label prefixes the next selectable item; the
-			// row itself is not selectable.
-			pendingGroup = label
+			// Group heading: a standalone nonselectable row.
+			m.items = append(m.items, entry{label: label})
 			continue
 		}
 		if strings.IndexFunc(id, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
@@ -117,12 +114,7 @@ func parseMenu(r io.Reader) (*menu, error) {
 			return nil, errAt(field, errDuplicateID)
 		}
 		seen[id] = true
-		e := entry{id: id, label: label, tone: tone}
-		if pendingGroup != "" {
-			e.group = pendingGroup
-			pendingGroup = ""
-		}
-		m.items = append(m.items, e)
+		m.items = append(m.items, entry{id: id, label: label, tone: tone})
 	}
 	if !seen[chooseQuit] {
 		return nil, errNoQuitItem
@@ -132,6 +124,9 @@ func parseMenu(r io.Reader) (*menu, error) {
 
 // hasID reports whether id is one of the selectable item IDs.
 func (m *menu) hasID(id string) bool {
+	if id == "" {
+		return false
+	}
 	for _, e := range m.items {
 		if e.id == id {
 			return true
