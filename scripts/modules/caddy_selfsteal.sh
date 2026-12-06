@@ -53,6 +53,7 @@ render_selfsteal_nginx_conf() {
 
     cat <<EOF
 worker_processes auto;
+worker_rlimit_nofile 8192;
 pid /var/run/nginx.pid;
 
 events {
@@ -75,7 +76,6 @@ stream {
 
     server {
         listen 0.0.0.0:443;
-        listen 0.0.0.0:9443;
 
         ssl_preread on;
         proxy_pass \$backend;
@@ -402,8 +402,7 @@ setup_caddy_selfsteal() {
 
     fi
     if ! ufw allow 80/tcp comment 'self-steal: HTTP/ACME' ||
-        ! ufw allow 443/tcp comment 'self-steal: NGINX' ||
-        ! ufw allow 9443/tcp comment 'self-steal: NGINX'; then
+        ! ufw allow 443/tcp comment 'self-steal: NGINX'; then
         selfsteal_rollback_setup_config "$stage_dir" "${config_targets[@]}" || true
         error "$(t caddy_ufw_rules_failed)"
         return 1

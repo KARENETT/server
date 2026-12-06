@@ -117,8 +117,8 @@ translate_ru() {
         caddy_docker_daemon_required) echo "Демон Docker не запущен или недоступен." ;;
         caddy_validation_tools_required) echo "Для проверки портов нужна команда ss из пакета iproute2." ;;
         caddy_ufw_required) echo "Для добавления правил портов self-steal необходим UFW." ;;
-        caddy_ufw_rules_failed) echo "Не удалось добавить разрешающие правила UFW для TCP/80, TCP/443 и TCP/9443." ;;
-        caddy_ufw_rules_added) echo "В UFW добавлены разрешающие правила для TCP/80, TCP/443 и TCP/9443." ;;
+        caddy_ufw_rules_failed) echo "Не удалось добавить разрешающие правила UFW для TCP/80 и TCP/443." ;;
+        caddy_ufw_rules_added) echo "В UFW добавлены разрешающие правила для TCP/80 и TCP/443." ;;
 
         caddy_dns_notice) echo "Оба домена должны указывать прямо на этот сервер без прокси; для ACME нужен доступный TCP/80." ;;
         caddy_ports_notice) echo "NGINX будет принимать TCP/443 и передавать raw в Xray на 127.0.0.1:10443, а XHTTP — на 127.0.0.1:10444; используется PROXY protocol." ;;
@@ -346,7 +346,7 @@ translate_ru() {
         selfsteal_raw_domain_label) echo "Домен RAW:" ;;
         selfsteal_xhttp_domain_label) echo "Домен XHTTP:" ;;
         selfsteal_ports_label) echo "Порты:" ;;
-        selfsteal_ports_value) echo "NGINX 443/tcp и 9443/tcp; HTTP 80/tcp" ;;
+        selfsteal_ports_value) echo "NGINX 443/tcp; HTTP 80/tcp" ;;
         selfsteal_domains_read_failed) echo "Не удалось определить текущие домены из nginx.conf." ;;
         selfsteal_domains_unchanged) echo "Домены не изменены." ;;
         selfsteal_domains_saved_stopped) echo "Домены сохранены; изменения применятся после запуска self-steal." ;;
