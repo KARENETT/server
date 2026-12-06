@@ -13,10 +13,13 @@ import (
 	"github.com/KARENETT/server/internal/ui"
 )
 
-var version = "1.4.0-dev"
+var version = "1.4.1-dev"
 
 func main() {
 	e := &setup.Env{In: bufio.NewReader(os.Stdin), Input: os.Stdin, Out: os.Stdout, Err: os.Stderr, Home: os.Getenv("HOME")}
+	if len(os.Args) != 2 || !isUpdateCommand(os.Args[1]) {
+		checkStartupUpdate(e)
+	}
 	if err := dispatch(e, os.Args[1:]); err != nil && !errors.Is(err, io.EOF) {
 		fmt.Fprintln(e.Err, "Ошибка:", err)
 		os.Exit(1)

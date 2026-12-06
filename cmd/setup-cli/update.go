@@ -23,8 +23,10 @@ const releasesBase = "https://github.com/KARENETT/server/releases/download/"
 
 var updateHTTP = &http.Client{Timeout: 45 * time.Second}
 
-func fetch(url string) (io.ReadCloser, error) {
-	r, err := updateHTTP.Get(url)
+var startupHTTP = &http.Client{Timeout: 2 * time.Second}
+
+func fetch(client *http.Client, url string) (io.ReadCloser, error) {
+	r, err := client.Get(url)
 	if err != nil {
 		return nil, err
 	}
@@ -69,27 +71,50 @@ func newer(local, remote string) bool {
 	return strings.Contains(local, "-") && !strings.Contains(remote, "-")
 }
 
-func update(e *setup.Env, apply bool) error {
-	body, err := fetch(releasesAPI)
+func latestRelease(client *http.Client) (string, error) {
+	body, err := fetch(client, releasesAPI)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer body.Close()
 	var release struct {
 		Tag string `json:"tag_name"`
 	}
 	if err = json.NewDecoder(io.LimitReader(body, 1<<20)).Decode(&release); err != nil {
-		return err
+		return "", err
 	}
 	v, ok := versionNumber(release.Tag)
 	if !ok || release.Tag != fmt.Sprintf("v%d.%d.%d", v[0], v[1], v[2]) {
-		return fmt.Errorf("неверный тег релиза: %q", release.Tag)
+		return "", fmt.Errorf("неверный тег релиза: %q", release.Tag)
 	}
-	if !newer(version, release.Tag) {
-		fmt.Fprintf(e.Out, "Установлена версия %s, последняя версия %s.\n", version, release.Tag)
+	return release.Tag, nil
+}
+
+func isUpdateCommand(command string) bool {
+	return command == "check-updates" || command == "update" || command == "self-update"
+}
+
+func checkStartupUpdate(e *setup.Env) {
+	tag, err := latestRelease(startupHTTP)
+	if err != nil {
+		fmt.Fprintf(e.Err, "Не удалось проверить обновления setup-cli: %v\n", err)
+		return
+	}
+	if newer(version, tag) {
+		fmt.Fprintf(e.Err, "Доступно обновление setup-cli: %s → %s. Чтобы установить: sudo setup-cli update\n", version, tag)
+	}
+}
+
+func update(e *setup.Env, apply bool) error {
+	tag, err := latestRelease(updateHTTP)
+	if err != nil {
+		return err
+	}
+	if !newer(version, tag) {
+		fmt.Fprintf(e.Out, "Установлена версия %s, последняя версия %s.\n", version, tag)
 		return nil
 	}
-	fmt.Fprintf(e.Out, "Доступна версия %s.\n", release.Tag)
+	fmt.Fprintf(e.Out, "Доступна версия %s.\n", tag)
 	if !apply {
 		return nil
 	}
@@ -97,15 +122,15 @@ func update(e *setup.Env, apply bool) error {
 		return errors.New("поддерживается только Linux amd64 и arm64")
 	}
 	asset := "setup-cli-linux-" + runtime.GOARCH
-	if err := installRelease(releasesBase+release.Tag+"/", asset, binaryPath); err != nil {
+	if err := installRelease(releasesBase+tag+"/", asset, binaryPath); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Out, "Установлена версия %s. Запустите setup-cli снова, чтобы перейти на неё.\n", release.Tag)
+	fmt.Fprintf(e.Out, "Установлена версия %s. Запустите setup-cli снова, чтобы перейти на неё.\n", tag)
 	return nil
 }
 
 func installRelease(base, asset, target string) error {
-	sums, err := fetch(base + "SHA256SUMS")
+	sums, err := fetch(updateHTTP, base+"SHA256SUMS")
 	if err != nil {
 		return err
 	}
@@ -125,7 +150,7 @@ func installRelease(base, asset, target string) error {
 	if len(expected) != 64 {
 		return errors.New("нет SHA-256 для бинарника")
 	}
-	src, err := fetch(base + asset)
+	src, err := fetch(updateHTTP, base+asset)
 	if err != nil {
 		return err
 	}
