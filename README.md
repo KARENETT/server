@@ -22,9 +22,9 @@
 - сетевые оптимизации (BBR/sysctl/TFO);
 - установка dev-инструментов и runtime-компонентов;
 - развёртывание RemnaNode и self-steal Caddy/Nginx через Docker Compose;
-- интерактивное меню и CLI-команды через `setup.sh` и `karenet-setup`.
+- интерактивное меню и CLI-команды через `setup.sh` и `setup-cli`.
 
-В меню `setup.sh` и `karenet-setup` используйте ↑/↓ или введите номер пункта,
+В меню `setup.sh` и `setup-cli` используйте ↑/↓ или введите номер пункта,
 затем нажмите Enter. `0` возвращает назад или закрывает главное меню.
 
 ---
@@ -75,7 +75,7 @@ curl -fsSL https://raw.githubusercontent.com/KARENETT/server/main/setup.sh | sud
 Локальный запуск после установки:
 
 ```bash
-sudo karenet-setup
+sudo setup-cli
 ```
 
 ---
@@ -118,21 +118,21 @@ sudo karenet-setup
 При ошибке действия в интерактивном меню скрипт возвращается в главное меню. Команды CLI сохраняют ненулевой код завершения при ошибке.
 
 
-Без аргументов `karenet-setup` открывает меню. Те же функции доступны из командной строки:
+Без аргументов `setup-cli` открывает меню. Те же функции доступны из командной строки:
 
 ```bash
-sudo karenet-setup remnanode status
-sudo karenet-setup remnanode logs
-sudo karenet-setup remnanode restart
-sudo karenet-setup remnanode update
-sudo karenet-setup selfsteal status
-sudo karenet-setup selfsteal restart
-sudo karenet-setup selfsteal validate
-sudo karenet-setup selfsteal cert
-sudo karenet-setup firewall status
-sudo karenet-setup check-updates
-sudo karenet-setup update
-sudo karenet-setup --version
+sudo setup-cli remnanode status
+sudo setup-cli remnanode logs
+sudo setup-cli remnanode restart
+sudo setup-cli remnanode update
+sudo setup-cli selfsteal status
+sudo setup-cli selfsteal restart
+sudo setup-cli selfsteal validate
+sudo setup-cli selfsteal cert
+sudo setup-cli firewall status
+sudo setup-cli check-updates
+sudo setup-cli update
+sudo setup-cli --version
 ```
 
 Обновление скрипта выполняется только явно через `update`; при старте меню сеть не проверяется. Загрузчик сначала использует GitHub Raw, затем jsDelivr как запасной источник. Конфигурации Compose, Caddy и NGINX проверяются до запуска. При ошибке проверки или запуска скрипт восстанавливает предыдущую конфигурацию; ручные изменения не перезаписываются — рядом создаётся `.new-<версия>` и выводится diff. Для управляемых файлов сохраняются контрольная сумма `.karenet.sha256` и резервная копия `.bak`. `SECRET_KEY` хранится отдельно в `/opt/remnanode/.env` и сохраняется при повторной настройке.
@@ -152,7 +152,7 @@ sudo karenet-setup --version
 - `scripts/assets/selfsteal/podcasts/index.html` — шаблон StackCast (подкаст)
 - `scripts/assets/selfsteal/technews/index.html` — шаблон Kernel Daily (IT-новости)
 
-Шаблон сайта можно изменить после установки: пункт `10` в меню self-steal или `sudo karenet-setup selfsteal template`. Повторная настройка self-steal (`3 → 1`) при существующем `site/index.html` спрашивает, заменить ли шаблон. Перед заменой текущий файл сохраняется в `index.html.bak`; файлы сохраняют свою локальную логику без внешних зависимостей, кроме Tailwind CDN и Google Fonts.
+Шаблон сайта можно изменить после установки: пункт `10` в меню self-steal или `sudo setup-cli selfsteal template`. Повторная настройка self-steal (`3 → 1`) при существующем `site/index.html` спрашивает, заменить ли шаблон. Перед заменой текущий файл сохраняется в `index.html.bak`; файлы сохраняют свою локальную логику без внешних зависимостей, кроме Tailwind CDN и Google Fonts.
 - `scripts/utils.sh` — общие функции и helper-утилиты
 - `translation/ru.sh` — русскоязычный интерфейс
 - `skills/remnawave-xray/` и `.agents/skills/remnawave-xray/SKILL.md` — upstream-справочник Remnawave/Xray и его роутер; оба распространяются отдельно по AGPL-3.0

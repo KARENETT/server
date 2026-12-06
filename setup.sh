@@ -10,14 +10,14 @@ case "$SCRIPT_SOURCE" in
     *) SCRIPT_SOURCE="$(readlink -f -- "$SCRIPT_SOURCE" 2>/dev/null || printf '%s' "$SCRIPT_SOURCE")" ;;
 esac
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" 2>/dev/null && pwd || pwd)"
-SCRIPT_VERSION="1.3.0"
+SCRIPT_VERSION="1.3.1"
 
 LANGUAGE="ru"
 export LANGUAGE
 unset BULK_INSTALL INTERNET_CHECK_PASSED
 SSH_CONFIGURED_PORT=""
 INSTALL_DIR="/opt/karenet-setup"
-SHORTCUT_PATH="/usr/local/bin/karenet-setup"
+SHORTCUT_PATH="/usr/local/bin/setup-cli"
 REPO_RAW_BASE="https://raw.githubusercontent.com/KARENETT/server/main"
 REPO_MIRROR_BASE="https://cdn.jsdelivr.net/gh/KARENETT/server@main"
 RUNTIME_FILES=(
@@ -92,6 +92,14 @@ if [[ $EUID -ne 0 ]]; then
     exit 1
 fi
 
+install_shortcut() {
+    local legacy_shortcut="/usr/local/bin/karenet-setup"
+    ln -sfnT "$INSTALL_DIR/setup.sh" "$SHORTCUT_PATH" || return 1
+    if [[ -L "$legacy_shortcut" && "$(readlink -- "$legacy_shortcut")" == "$INSTALL_DIR/setup.sh" ]]; then
+        rm -- "$legacy_shortcut" || return 1
+    fi
+}
+
 ensure_global_install() {
     local source_dir target_dir tmp_dir
 
@@ -105,7 +113,7 @@ ensure_global_install() {
         cp -a "$tmp_dir/." "$INSTALL_DIR/"
         rm -rf -- "$tmp_dir"
         chmod +x "$INSTALL_DIR/setup.sh"
-        ln -sfn "$INSTALL_DIR/setup.sh" "$SHORTCUT_PATH"
+        install_shortcut || exit 1
         exec "$INSTALL_DIR/setup.sh" "$@"
     fi
 
@@ -117,7 +125,7 @@ ensure_global_install() {
     fi
 
     chmod +x "$INSTALL_DIR/setup.sh"
-    ln -sfn "$INSTALL_DIR/setup.sh" "$SHORTCUT_PATH"
+    install_shortcut || exit 1
     if [[ "$SCRIPT_DIR/setup.sh" != "$INSTALL_DIR/setup.sh" ]]; then
         exec "$INSTALL_DIR/setup.sh" "$@"
     fi
@@ -474,11 +482,11 @@ self_update_script() {
         return 1
     fi
     if ! bash -n "$INSTALL_DIR/setup.sh" ||
-        ! ln -sfn "$INSTALL_DIR/setup.sh" "$SHORTCUT_PATH"; then
+        ! ln -sfnT "$INSTALL_DIR/setup.sh" "$SHORTCUT_PATH"; then
         rm -rf -- "$INSTALL_DIR"
         if (( had_install )); then
             mv -- "$backup_dir" "$INSTALL_DIR" || true
-            ln -sfn "$INSTALL_DIR/setup.sh" "$SHORTCUT_PATH" || true
+            ln -sfnT "$INSTALL_DIR/setup.sh" "$SHORTCUT_PATH" || true
         fi
         error "$(t updates_install_failed)"
         return 1
@@ -665,7 +673,7 @@ show_menu() {
     menu_item 5 "$(t opt_2)"
     menu_item 6 "$(t opt_22)" "$YELLOW"
     menu_item 0 "$(t opt_0)"
-    menu_footer="${GRAY}$(t quick_launch): ${BRIGHT_GREEN}karenet-setup${RESET_COLOR}"
+    menu_footer="${GRAY}$(t quick_launch): ${BRIGHT_GREEN}setup-cli${RESET_COLOR}"
 }
 
 show_server_settings_menu() {
@@ -885,11 +893,11 @@ main() {
 show_help() {
     echo "$(t cli_usage_title)"
     echo
-    echo "  sudo karenet-setup"
-    echo "  sudo karenet-setup remnanode [install|status|start|stop|restart|logs|update]"
-    echo "  sudo karenet-setup selfsteal [install|status|start|stop|restart|logs|validate|cert|template]"
-    echo "  sudo karenet-setup firewall status"
-    echo "  sudo karenet-setup [check-updates|update|version]"
+    echo "  sudo setup-cli"
+    echo "  sudo setup-cli remnanode [install|status|start|stop|restart|logs|update]"
+    echo "  sudo setup-cli selfsteal [install|status|start|stop|restart|logs|validate|cert|template]"
+    echo "  sudo setup-cli firewall status"
+    echo "  sudo setup-cli [check-updates|update|version]"
 }
 
 firewall_status() {

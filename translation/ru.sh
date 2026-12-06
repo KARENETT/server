@@ -95,7 +95,7 @@ translate_ru() {
         updates_fetch_failed) echo "Не удалось получить обновления" ;;
         updates_ok) echo "У вас актуальная версия скрипта" ;;
         updates_available) echo "Доступны обновления скрипта" ;;
-        updates_hint) echo "Для обновления выполните: sudo karenet-setup update" ;;
+        updates_hint) echo "Для обновления выполните: sudo setup-cli update" ;;
 
         updates_run) echo "Обновление скрипта..." ;;
         uninstall_confirm) echo "Удалить скрипт из системы? (да/нет):" ;;
