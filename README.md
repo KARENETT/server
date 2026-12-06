@@ -96,7 +96,7 @@ sudo karenet-setup
 
 ## 🔐 RemnaNode и self-steal
 
-Главное меню разделяет настройки: `1` — сервер, `2` — RemnaNode, `3` — self-steal, `4` — полная настройка сервера, `5` — выборочная установка. Путь к установке RemnaNode: `2 → 1`; self-steal: `3 → 1`. Выборочная установка (`5`) использует идентификаторы модулей: RemnaNode `26`, self-steal `24`.
+Главное меню разделяет настройки: `1` — сервер, `2` — RemnaNode, `3` — self-steal, `4` — полная настройка сервера, `5` — выборочная установка. Путь к установке RemnaNode: `2 → 1`; self-steal: `3 → 1`. При переустановке self-steal с существующим сайтом скрипт предлагает заменить шаблон. Выборочная установка (`5`) использует идентификаторы модулей: RemnaNode `26`, self-steal `24`.
 
 Интерфейс скрипта всегда русский, независимо от локали сервера. Пункт `4` сначала запрашивает порт SSH (по умолчанию `33556`), затем применяет основные настройки сервера. Блокировка торрентов и установка Beszel Agent требуют отдельного подтверждения. Сервер не перезагружается автоматически. RemnaNode, self-steal и WARP Native настраиваются отдельно.
 
@@ -146,6 +146,13 @@ sudo karenet-setup --version
 - `scripts/modules/` — независимые модули настройки
 - `scripts/assets/selfsteal/index.html` — шаблон VEILSTORE для Caddy self-steal
 - `scripts/assets/selfsteal/speedtest/index.html` — шаблон SpeedtestFast.PRO
+- `scripts/assets/selfsteal/devboard/index.html` — шаблон DevBoard (канбан-доска)
+- `scripts/assets/selfsteal/timetrack/index.html` — шаблон TickLine (трекер времени)
+- `scripts/assets/selfsteal/cloudbox/index.html` — шаблон CloudBox (файловый менеджер)
+- `scripts/assets/selfsteal/podcasts/index.html` — шаблон StackCast (подкаст)
+- `scripts/assets/selfsteal/technews/index.html` — шаблон Kernel Daily (IT-новости)
+
+Шаблон сайта можно изменить после установки: пункт `10` в меню self-steal или `sudo karenet-setup selfsteal template`. Повторная настройка self-steal (`3 → 1`) при существующем `site/index.html` спрашивает, заменить ли шаблон. Перед заменой текущий файл сохраняется в `index.html.bak`; файлы сохраняют свою локальную логику без внешних зависимостей, кроме Tailwind CDN и Google Fonts.
 - `scripts/utils.sh` — общие функции и helper-утилиты
 - `translation/ru.sh` — русскоязычный интерфейс
 - `skills/remnawave-xray/` и `.agents/skills/remnawave-xray/SKILL.md` — upstream-справочник Remnawave/Xray и его роутер; оба распространяются отдельно по AGPL-3.0

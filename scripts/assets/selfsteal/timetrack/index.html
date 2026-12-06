@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="TickLine — a minimal time tracker for developers." />
+    <title>TickLine — Time Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <style>
+      body { font-family: 'Inter', sans-serif; }
+      .mono { font-family: 'JetBrains Mono', monospace; }
+      .timer-running { animation: pulse 2s ease-in-out infinite; }
+      @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .65; } }
+    </style>
+  </head>
+  <body class="bg-zinc-950 text-zinc-100">
+    <main class="mx-auto flex min-h-screen max-w-2xl flex-col gap-8 px-4 py-10">
+      <header class="text-center">
+        <h1 class="text-2xl font-semibold tracking-tight text-zinc-50">TickLine</h1>
+        <p class="mt-1 text-sm text-zinc-400">Minimal time tracking for developers</p>
+      </header>
+
+      <section class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
+        <form id="project-form" class="flex gap-2">
+          <input id="project-name" maxlength="40" placeholder="Project name (e.g. client-api)" class="mono min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm outline-none focus:border-indigo-400" />
+          <button class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold hover:bg-indigo-500">Add</button>
+        </form>
+        <div id="projects" class="mt-4 flex flex-wrap gap-2"></div>
+      </section>
+
+      <section class="rounded-xl border border-zinc-800 bg-zinc-900 p-8 text-center">
+        <p id="active-project" class="mb-3 text-sm text-zinc-400">No active timer</p>
+        <p id="clock" class="mono text-5xl font-semibold tabular-nums text-zinc-50">00:00:00</p>
+        <div class="mt-6 flex justify-center gap-3">
+          <button id="start-stop" class="rounded-lg bg-emerald-600 px-8 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500" disabled>Start</button>
+          <button id="reset" class="rounded-lg border border-zinc-700 px-6 py-2.5 text-sm text-zinc-300 hover:bg-zinc-800">Reset</button>
+        </div>
+      </section>
+
+      <section class="rounded-xl border border-zinc-800 bg-zinc-900">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-zinc-800 text-left text-xs uppercase tracking-wide text-zinc-500">
+              <th class="px-4 py-3">Project</th>
+              <th class="px-4 py-3 text-right">Today</th>
+              <th class="px-4 py-3 text-right">Total</th>
+              <th class="w-10"></th>
+            </tr>
+          </thead>
+          <tbody id="stats"></tbody>
+        </table>
+      </section>
+    </main>
+    <script>
+      const DAY_MS = 86400000;
+      const fmt = ms => {
+        const total = Math.floor(ms / 1000);
+        return [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60]
+          .map(value => String(value).padStart(2, '0')).join(':');
+      };
+      const clock = document.querySelector('#clock');
+      const activeLabel = document.querySelector('#active-project');
+      const startStop = document.querySelector('#start-stop');
+      const reset = document.querySelector('#reset');
+      const projectsBox = document.querySelector('#projects');
+      const statsBody = document.querySelector('#stats');
+      let projects, activeId, startedAt, elapsedBase;
+
+      try {
+        ({ projects = [], activeId = null, startedAt = null, elapsedBase = 0 } = JSON.parse(localStorage.getItem('tickline') || '{}'));
+      } catch { projects = []; }
+      if (!Array.isArray(projects)) projects = [];
+      projects = projects.filter(project => project && typeof project.name === 'string' && Array.isArray(project.entries));
+
+      const save = () => localStorage.setItem('tickline', JSON.stringify({ projects, activeId, startedAt, elapsedBase }));
+
+      const project = id => projects.find(item => item.id === id);
+      const activeProject = () => activeId ? project(activeId) : null;
+      const projectElapsed = item => {
+        const total = item.entries.reduce((sum, entry) => sum + entry.duration, 0);
+        return activeId === item.id ? total + elapsedBase + (startedAt ? Date.now() - startedAt : 0) : total;
+      };
+      const projectToday = item => item.entries.filter(entry => entry.started >= Date.now() - DAY_MS)
+        .reduce((sum, entry) => sum + entry.duration, 0) + (activeId === item.id ? Math.min(projectElapsed(item), elapsedBase + (startedAt ? Date.now() - startedAt : 0)) : 0);
+
+      function tick() {
+        if (startedAt) clock.textContent = fmt(elapsedBase + Date.now() - startedAt);
+      }
+      setInterval(tick, 500);
+
+      function syncTimerUI() {
+        const item = activeProject();
+        startStop.disabled = !item;
+        clock.classList.toggle('timer-running', Boolean(startedAt));
+        startStop.textContent = startedAt ? 'Stop' : 'Start';
+        startStop.className = `rounded-lg px-8 py-2.5 text-sm font-semibold text-white ${startedAt ? 'bg-rose-600 hover:bg-rose-500' : 'bg-emerald-600 hover:bg-emerald-500'}`;
+        activeLabel.textContent = item ? `Tracking: ${item.name}` : 'No active timer';
+        if (!startedAt) clock.textContent = fmt(elapsedBase);
+      }
+
+      function renderProjects() {
+        projectsBox.replaceChildren(...projects.map(item => {
+          const chip = document.createElement('button');
+          const isActive = item.id === activeId;
+          chip.className = `rounded-full border px-3 py-1.5 text-xs font-medium ${isActive ? 'border-indigo-400 bg-indigo-600/20 text-indigo-300' : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'}`;
+          chip.textContent = item.name;
+          chip.addEventListener('click', () => {
+            if (activeId === item.id) return;
+            if (startedAt) stop();
+            activeId = item.id;
+            elapsedBase = 0;
+            startedAt = null;
+            save();
+            syncTimerUI();
+            renderProjects();
+          });
+          return chip;
+        }));
+      }
+
+      function renderStats() {
+        statsBody.replaceChildren(...projects.map(item => {
+          const row = document.createElement('tr');
+          row.className = 'border-b border-zinc-800 last:border-0';
+          row.innerHTML = `<td class="mono px-4 py-3">${item.name}</td>
+            <td class="mono px-4 py-3 text-right tabular-nums">${fmt(projectToday(item))}</td>
+            <td class="mono px-4 py-3 text-right tabular-nums text-zinc-400">${fmt(projectElapsed(item))}</td>`;
+          const remove = document.createElement('button');
+          remove.className = 'text-zinc-600 hover:text-rose-400';
+          remove.textContent = '×';
+          remove.setAttribute('aria-label', `Remove ${item.name}`);
+          remove.addEventListener('click', () => {
+            if (activeId === item.id) { activeId = null; startedAt = null; elapsedBase = 0; }
+            projects = projects.filter(entry => entry.id !== item.id);
+            save(); renderProjects(); renderStats(); syncTimerUI();
+          });
+          const cell = document.createElement('td');
+          cell.append(remove);
+          row.append(cell);
+          return row;
+        }));
+      }
+
+      function stop() {
+        if (!startedAt) return;
+        activeProject().entries.push({ started: startedAt, duration: elapsedBase + Date.now() - startedAt });
+        startedAt = null;
+        elapsedBase = 0;
+      }
+
+      startStop.addEventListener('click', () => {
+        if (startedAt) {
+          stop();
+        } else {
+          startedAt = Date.now();
+        }
+        save(); syncTimerUI(); renderStats();
+      });
+      reset.addEventListener('click', () => {
+        if (startedAt) stop();
+        elapsedBase = 0;
+        save(); syncTimerUI(); renderStats();
+      });
+      document.querySelector('#project-form').addEventListener('submit', event => {
+        event.preventDefault();
+        const input = document.querySelector('#project-name');
+        const name = input.value.trim();
+        if (name && !projects.some(item => item.name.toLowerCase() === name.toLowerCase())) {
+          projects.push({ id: crypto.randomUUID(), name, entries: [] });
+          input.value = '';
+          save(); renderProjects(); renderStats();
+        }
+      });
+
+      renderProjects();
+      renderStats();
+      syncTimerUI();
+      tick();
+    </script>
+  </body>
+</html>

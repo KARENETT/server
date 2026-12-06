@@ -46,6 +46,11 @@ RUNTIME_FILES=(
     "scripts/modules/beszel.sh"
     "scripts/assets/selfsteal/index.html"
     "scripts/assets/selfsteal/speedtest/index.html"
+    "scripts/assets/selfsteal/devboard/index.html"
+    "scripts/assets/selfsteal/timetrack/index.html"
+    "scripts/assets/selfsteal/cloudbox/index.html"
+    "scripts/assets/selfsteal/podcasts/index.html"
+    "scripts/assets/selfsteal/technews/index.html"
     "translation/ru.sh"
 )
 
@@ -814,6 +819,7 @@ show_selfsteal_menu() {
                 menu_item 4 "$(t opt_selfsteal_restart)"
             fi
             menu_item 9 "$(t opt_selfsteal_change_domains)"
+            menu_item 10 "$(t opt_selfsteal_change_template)"
             menu_group category_monitor
             menu_item 5 "$(t opt_selfsteal_status)"
             menu_item 6 "$(t opt_selfsteal_logs)"
@@ -842,6 +848,7 @@ selfsteal_settings_menu() {
             7) run_menu_action_and_pause selfsteal_validate_config || return 1 ;;
             8) run_menu_action_and_pause selfsteal_print_certificate_details || return 1 ;;
             9) run_menu_action_and_pause selfsteal_change_domains || return 1 ;;
+            10) run_menu_action_and_pause selfsteal_change_template || return 1 ;;
             0) return 0 ;;
             *) error "$(t invalid_choice)" || true; read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1 ;;
         esac
@@ -886,7 +893,7 @@ show_help() {
     echo
     echo "  sudo karenet-setup"
     echo "  sudo karenet-setup remnanode [install|status|start|stop|restart|logs|update]"
-    echo "  sudo karenet-setup selfsteal [install|status|start|stop|restart|logs|validate|cert]"
+    echo "  sudo karenet-setup selfsteal [install|status|start|stop|restart|logs|validate|cert|template]"
     echo "  sudo karenet-setup firewall status"
     echo "  sudo karenet-setup [check-updates|update|version]"
 }
@@ -939,6 +946,7 @@ cli_selfsteal() {
         logs) (($# == 0)) || { error "$(t cli_unexpected_arguments)"; return 1; }; selfsteal_logs ;;
         validate) (($# == 0)) || { error "$(t cli_unexpected_arguments)"; return 1; }; selfsteal_validate_config ;;
         cert|certificate) (($# == 0)) || { error "$(t cli_unexpected_arguments)"; return 1; }; selfsteal_print_certificate_details ;;
+        template) (($# == 0)) || { error "$(t cli_unexpected_arguments)"; return 1; }; selfsteal_change_template ;;
         help|-h|--help) show_help ;;
         *) error "$(t cli_unknown_command) $action" || true; show_help; return 2 ;;
     esac

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="CloudBox — secure file storage in your browser." />
+    <title>CloudBox — Your Files, Everywhere</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <style>
+      body { font-family: 'Inter', sans-serif; }
+      .dropzone { transition: border-color .15s, background-color .15s; }
+      .dropzone.over { border-color: #38bdf8; background-color: rgb(56 189 248 / 8%); }
+      .progress-fill { transition: width .2s ease-out; }
+    </style>
+  </head>
+  <body class="bg-sky-50 text-slate-800">
+    <div class="mx-auto max-w-3xl px-4 py-10">
+      <header class="mb-8 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <svg class="h-7 w-7 text-sky-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 16.5a4.5 4.5 0 0 0-1-8.9 6 6 0 0 0-11.6 1.6A3.9 3.9 0 0 0 4 17" />
+            <path d="M8 15l4-4 4 4M12 11v8" />
+          </svg>
+          <h1 class="text-xl font-semibold tracking-tight text-slate-900">CloudBox</h1>
+        </div>
+        <p class="text-sm text-slate-500">5 GB free · encrypted</p>
+      </header>
+
+      <section id="dropzone" class="dropzone rounded-2xl border-2 border-dashed border-sky-300 bg-white p-12 text-center">
+        <svg class="mx-auto mb-4 h-12 w-12 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 16V4m0 0 4 4m-4-4L8 8M4 17v1a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-1" />
+        </svg>
+        <p class="font-medium text-slate-700">Drop files here or</p>
+        <label class="mt-2 inline-block cursor-pointer rounded-lg bg-sky-600 px-5 py-2 text-sm font-semibold text-white hover:bg-sky-500">
+          Browse files<input id="file-input" type="file" multiple class="hidden" />
+        </label>
+        <p class="mt-4 text-xs text-slate-400">Files are stored locally in this demo — nothing leaves your browser.</p>
+      </section>
+
+      <section class="mt-6">
+        <div class="mb-3 flex items-center justify-between">
+          <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-500">Uploaded files</h2>
+          <span id="usage-label" class="text-xs text-slate-400"></span>
+        </div>
+        <div id="progress" class="mb-3 hidden overflow-hidden rounded-lg bg-white shadow-sm">
+          <div class="px-4 py-2 text-xs text-slate-500"><span id="progress-name"></span></div>
+          <div class="h-1 bg-sky-100"><div id="progress-fill" class="progress-fill h-full w-0 bg-sky-500"></div></div>
+        </div>
+        <ul id="files" class="divide-y divide-slate-200 overflow-hidden rounded-xl bg-white shadow-sm"></ul>
+        <p id="empty" class="rounded-xl bg-white py-10 text-center text-sm text-slate-400 shadow-sm">No files yet. Drop something above.</p>
+      </section>
+    </div>
+    <script>
+      const MAX_BYTES = 5 * 1024 * 1024 * 1024;
+      const dropzone = document.querySelector('#dropzone');
+      const fileInput = document.querySelector('#file-input');
+      const list = document.querySelector('#files');
+      const empty = document.querySelector('#empty');
+      const usageLabel = document.querySelector('#usage-label');
+      const progress = document.querySelector('#progress');
+      const progressName = document.querySelector('#progress-name');
+      const progressFill = document.querySelector('#progress-fill');
+      let files;
+
+      try { files = JSON.parse(localStorage.getItem('cloudbox-files') || '[]'); } catch { files = []; }
+      if (!Array.isArray(files)) files = [];
+
+      const save = () => localStorage.setItem('cloudbox-files', JSON.stringify(files));
+      const humanSize = bytes => {
+        if (bytes < 1024) return `${bytes} B`;
+        const units = ['KB', 'MB', 'GB'];
+        let value = bytes;
+        for (const unit of units) { value /= 1024; if (value < 1024) return `${value.toFixed(1)} ${unit}`; }
+        return `${value.toFixed(1)} TB`;
+      };
+
+      function render() {
+        const total = files.reduce((sum, file) => sum + file.size, 0);
+        usageLabel.textContent = `${files.length} file${files.length === 1 ? '' : 's'} · ${humanSize(total)} of 5 GB`;
+        empty.classList.toggle('hidden', files.length > 0);
+        list.replaceChildren(...[...files].reverse().map(file => {
+          const row = document.createElement('li');
+          row.className = 'flex items-center gap-3 px-4 py-3';
+          const dot = document.createElement('span');
+          dot.className = 'grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-sky-100 text-xs font-semibold uppercase text-sky-700';
+          dot.textContent = file.name.match(/\w+/)?.[0]?.slice(0, 2) || '??';
+          const text = document.createElement('div');
+          text.className = 'min-w-0 flex-1';
+          text.innerHTML = `<p class="truncate text-sm font-medium text-slate-700"></p><p class="text-xs text-slate-400"></p>`;
+          text.children[0].textContent = file.name;
+          text.children[1].textContent = `${humanSize(file.size)} · ${new Date(file.added).toLocaleString()}`;
+          const remove = document.createElement('button');
+          remove.className = 'text-slate-400 hover:text-rose-500';
+          remove.textContent = '✕';
+          remove.setAttribute('aria-label', `Delete ${file.name}`);
+          remove.addEventListener('click', () => {
+            files = files.filter(entry => entry.id !== file.id);
+            save(); render();
+          });
+          row.append(dot, text, remove);
+          return row;
+        }));
+      }
+
+      function upload(file) {
+        return new Promise(resolve => {
+          progress.classList.remove('hidden');
+          progressName.textContent = `Uploading ${file.name}…`;
+          progressFill.style.width = '0%';
+          const chunk = 4096;
+          let done = 0;
+          const timer = setInterval(() => {
+            done += chunk;
+            progressFill.style.width = `${Math.min(100, (done / file.size) * 100)}%`;
+            if (done >= file.size) {
+              clearInterval(timer);
+              setTimeout(() => {
+                progress.classList.add('hidden');
+                files.push({ id: crypto.randomUUID(), name: file.name, size: file.size, added: Date.now() });
+                save(); render();
+                resolve();
+              }, 250);
+            }
+          }, 16);
+        });
+      }
+
+      async function handle(list) {
+        for (const file of [...list].filter(file => file.size <= MAX_BYTES)) await upload(file);
+      }
+
+      fileInput.addEventListener('change', () => { handle(fileInput.files); fileInput.value = ''; });
+      ['dragenter', 'dragover'].forEach(type => dropzone.addEventListener(type, event => {
+        event.preventDefault();
+        dropzone.classList.add('over');
+      }));
+      ['dragleave', 'drop'].forEach(type => dropzone.addEventListener(type, event => {
+        event.preventDefault();
+        dropzone.classList.remove('over');
+      }));
+      dropzone.addEventListener('drop', event => handle(event.dataTransfer.files));
+
+      render();
+    </script>
+  </body>
+</html>

@@ -126,8 +126,16 @@ translate_ru() {
         caddy_template_prompt) echo "Выберите шаблон сайта self-steal:" ;;
         caddy_template_veilstore) echo "VEILSTORE — статическая витрина одежды." ;;
         caddy_template_speedtest) echo "SpeedtestFast.PRO — интерактивный тест скорости интернета." ;;
+        caddy_template_devboard) echo "DevBoard — канбан-доска задач для команд разработки." ;;
+        caddy_template_timetrack) echo "TickLine — трекер рабочего времени по проектам." ;;
+        caddy_template_cloudbox) echo "CloudBox — файловый менеджер в стиле облачного хранилища." ;;
+        caddy_template_podcasts) echo "StackCast — подкаст о разработке ПО." ;;
+        caddy_template_technews) echo "Kernel Daily — лента IT-новостей." ;;
         caddy_template_choice_prompt) echo "Номер шаблона [1]:" ;;
-        caddy_template_invalid) echo "Выберите вариант 1 или 2." ;;
+        caddy_template_invalid) echo "Выберите вариант от 1 до 7." ;;
+        caddy_template_change_prompt) echo "Заменить существующий шаблон сайта? Текущий index.html будет сохранён в резервную копию [y/N]" ;;
+        opt_selfsteal_change_template) echo "Изменить шаблон сайта self-steal" ;;
+        selfsteal_template_changed) echo "Шаблон сайта self-steal обновлён." ;;
         caddy_site_preserved) echo "Найден существующий site/index.html; файл сохранён без изменений." ;;
         caddy_compose_invalid) echo "Docker Compose отклонил конфигурацию веб-стека." ;;
         caddy_caddyfile_invalid) echo "Caddy не прошёл проверку Caddyfile." ;;

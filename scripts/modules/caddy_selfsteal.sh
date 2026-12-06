@@ -128,10 +128,81 @@ EOF
 
 selfsteal_template_asset() {
     case "${1:-}" in
-        1) printf '%s\n' "$SCRIPTS_DIR/assets/selfsteal/index.html" ;;
-        2) printf '%s\n' "$SCRIPTS_DIR/assets/selfsteal/speedtest/index.html" ;;
+        1) printf '%s\n' "$MODULES_DIR/../assets/selfsteal/index.html" ;;
+        2) printf '%s\n' "$MODULES_DIR/../assets/selfsteal/speedtest/index.html" ;;
+        3) printf '%s\n' "$MODULES_DIR/../assets/selfsteal/devboard/index.html" ;;
+        4) printf '%s\n' "$MODULES_DIR/../assets/selfsteal/timetrack/index.html" ;;
+        5) printf '%s\n' "$MODULES_DIR/../assets/selfsteal/cloudbox/index.html" ;;
+        6) printf '%s\n' "$MODULES_DIR/../assets/selfsteal/podcasts/index.html" ;;
+        7) printf '%s\n' "$MODULES_DIR/../assets/selfsteal/technews/index.html" ;;
         *) return 1 ;;
     esac
+}
+
+selfsteal_pick_template() {
+    local result_variable="$1"
+    local picked_path=""
+
+    info "$(t caddy_template_prompt)"
+    printf '  1) %s\n' "$(t caddy_template_veilstore)"
+    printf '  2) %s\n' "$(t caddy_template_speedtest)"
+    printf '  3) %s\n' "$(t caddy_template_devboard)"
+    printf '  4) %s\n' "$(t caddy_template_timetrack)"
+    printf '  5) %s\n' "$(t caddy_template_cloudbox)"
+    printf '  6) %s\n' "$(t caddy_template_podcasts)"
+    printf '  7) %s\n' "$(t caddy_template_technews)"
+    while true; do
+        local template_choice=""
+        read -rp "${PROMPT_PREFIX} $(t caddy_template_choice_prompt) " template_choice || template_choice=""
+        template_choice="${template_choice:-1}"
+        if picked_path="$(selfsteal_template_asset "$template_choice")"; then
+            break
+        fi
+        warning "$(t caddy_template_invalid)"
+    done
+    if [[ ! -f "$picked_path" ]]; then
+        error "$(t caddy_asset_missing)"
+        return 1
+    fi
+    printf -v "$result_variable" '%s' "$picked_path"
+}
+
+selfsteal_change_template() {
+    local web_dir="$REMNANODE_DIR/web"
+    local site_dir="$web_dir/site"
+    local stage_dir="" asset_path=""
+
+    if [[ ! -f "$site_dir/index.html" ]]; then
+        error "$(t selfsteal_not_installed)"
+        return 1
+    fi
+
+    if ! selfsteal_pick_template asset_path; then
+        return 0
+    fi
+    stage_dir="$(mktemp -d "$web_dir/.template.XXXXXX")" || {
+        error "$(t caddy_stage_failed)"
+        return 1
+    }
+
+    if ! cp -- "$asset_path" "$stage_dir/index.html"; then
+        rm -rf -- "$stage_dir"
+        error "$(t caddy_asset_install_failed)"
+        return 1
+    fi
+    if ! managed_files_snapshot "$stage_dir/backup" "$site_dir/index.html"; then
+        rm -rf -- "$stage_dir"
+        error "$(t caddy_backup_failed)"
+        return 1
+    fi
+    if ! managed_file_commit "$site_dir/index.html" 644 "$stage_dir/index.html"; then
+        selfsteal_rollback_setup_config "$stage_dir" "$site_dir/index.html" || true
+        error "$(t caddy_asset_install_failed)"
+        return 1
+    fi
+
+    rm -rf -- "$stage_dir"
+    log "$(t selfsteal_template_changed)"
 }
 
 selfsteal_restore_previous_services() {
@@ -169,7 +240,6 @@ setup_caddy_selfsteal() {
     local raw_domain=""
     local xhttp_domain=""
     local asset_path=""
-    local template_choice="1"
     local web_dir="$REMNANODE_DIR/web"
     local caddy_dir="$REMNANODE_DIR/web/caddy"
     local nginx_dir="$REMNANODE_DIR/web/nginx"
@@ -239,23 +309,18 @@ setup_caddy_selfsteal() {
     raw_domain="${raw_domain,,}"
     xhttp_domain="${xhttp_domain,,}"
     if [[ ! -f "$site_dir/index.html" ]]; then
-        info "$(t caddy_template_prompt)"
-        printf '  1) %s\n' "$(t caddy_template_veilstore)"
-        printf '  2) %s\n' "$(t caddy_template_speedtest)"
-        while true; do
-            read -rp "${PROMPT_PREFIX} $(t caddy_template_choice_prompt) " template_choice || return 1
-            template_choice="${template_choice:-1}"
-            if asset_path="$(selfsteal_template_asset "$template_choice")"; then
-                break
-            fi
-            warning "$(t caddy_template_invalid)"
-        done
-        if [[ ! -f "$asset_path" ]]; then
-            error "$(t caddy_asset_missing)"
+        if ! selfsteal_pick_template asset_path; then
             return 1
         fi
     else
         info "$(t caddy_site_preserved)"
+        if confirm_yes_no "$(t caddy_template_change_prompt)"; then
+            if ! selfsteal_pick_template asset_path; then
+                return 1
+            fi
+        else
+            asset_path=""
+        fi
     fi
 
     if ! install -d -o root -g root -m 755 "$caddy_dir" "$nginx_dir" "$site_dir"; then
@@ -298,7 +363,7 @@ setup_caddy_selfsteal() {
             return 1
         fi
     done
-    if [[ ! -f "$site_dir/index.html" ]] && ! install -o root -g root -m 644 "$asset_path" "$site_dir/index.html"; then
+    if [[ -n "$asset_path" ]] && ! install -o root -g root -m 644 "$asset_path" "$site_dir/index.html"; then
         selfsteal_rollback_setup_config "$stage_dir" "${config_targets[@]}" || true
         error "$(t caddy_asset_install_failed)"
         return 1
