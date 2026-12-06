@@ -19,7 +19,7 @@ warning() {
 
 info() {
     local message="[ИНФОРМАЦИЯ] $1"
-    echo -e "${BLUE}${message}${NC}"
+    echo -e "${BRIGHT_GREEN}${message}${NC}"
 }
 
 # Функция проверки успешности выполнения команды

@@ -77,7 +77,7 @@ EOF
         error "$(t remnanode_logrotate_config_write_failed)"
         return 1
     fi
-    if ! logrotate -vf "$config_file"; then
+    if ! logrotate -vf "$config_file" >/dev/null 2>&1; then
         error "$(t remnanode_logrotate_test_failed)"
         return 1
     fi
@@ -155,10 +155,6 @@ setup_remnanode() {
     local attempt
     local node_listener=""
 
-
-    log "=========================================="
-    log "$(t remnanode_title)"
-    log "=========================================="
 
     if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
         error "$(t remnanode_docker_required)"
