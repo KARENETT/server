@@ -13,7 +13,7 @@ import (
 	"github.com/KARENETT/server/internal/ui"
 )
 
-var version = "1.4.1-dev"
+var version = "1.4.2-dev"
 
 func main() {
 	e := &setup.Env{In: bufio.NewReader(os.Stdin), Input: os.Stdin, Out: os.Stdout, Err: os.Stderr, Home: os.Getenv("HOME")}
@@ -278,12 +278,8 @@ func installAll(e *setup.Env) error {
 	}
 	e.Bulk = true
 	defer func() { e.Bulk = false; e.SSHPort = 0 }()
-	order := []int{1, 13, 3, 4, 2, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16}
-	for _, i := range order {
-		c := serverOptions[i]
-		if err := ui.Step(e.Out, c.label, func() error { return runAction(e, c.action) }); err != nil {
-			return err
-		}
+	if err := installAllSteps(e, runAction); err != nil {
+		return err
 	}
 	for _, dir := range []string{"projects", "scripts", "downloads", "backup"} {
 		if err := os.MkdirAll(e.Home+"/"+dir, 0755); err != nil {
@@ -296,6 +292,23 @@ func installAll(e *setup.Env) error {
 		}
 	}
 	fmt.Fprintln(e.Out, "Настройка завершена. Проверьте доступ по SSH перед ручной перезагрузкой.")
+	return nil
+}
+
+func installAllSteps(e *setup.Env, run func(*setup.Env, string) error) error {
+	order := []int{1, 13, 3, 4, 2, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16}
+	for _, i := range order {
+		c := serverOptions[i]
+		switch c.action {
+		case "tools:xanmod", "tools:trafficguard", "tools:ds-guard":
+			if !e.ConfirmInteractive("Установить "+c.label+"? [да/нет; по умолчанию — нет]", false) {
+				continue
+			}
+		}
+		if err := ui.Step(e.Out, c.label, func() error { return run(e, c.action) }); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

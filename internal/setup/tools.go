@@ -618,8 +618,8 @@ const (
 )
 
 func (e *Env) toolsDsGuard() error {
-	// Opt-in always, including bulk mode.
-	if !e.Confirm("Установить блокировку торрентов от DS (ds-guard)? [да/нет; по умолчанию — нет]:", false) {
+	// Bulk installation confirms this step before dispatch.
+	if !e.Bulk && !e.Confirm("Установить блокировку торрентов от DS (ds-guard)? [да/нет; по умолчанию — нет]:", false) {
 		e.toolsWarn("Установка отменена") // t remote_install_cancelled
 		return nil
 	}
