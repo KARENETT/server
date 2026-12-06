@@ -62,7 +62,7 @@
 Загрузчик устанавливает релизный бинарник Linux amd64/arm64 после проверки SHA-256:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KARENETT/server/main/setup.sh | sudo bash
+curl -fsSL setup.haxgun.dev | sudo bash
 ```
 
 Локальный запуск после установки:
