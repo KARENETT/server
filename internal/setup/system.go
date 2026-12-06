@@ -797,23 +797,23 @@ func (e *Env) setupFirewall() error {
 		return err
 	}
 	port := strconv.Itoa(sshPort)
-	if err := e.Run("ufw", "limit", port+"/tcp", "comment", "'SSH'"); err != nil {
+	if err := e.Run("ufw", "limit", port+"/tcp", "comment", "SSH"); err != nil {
 		return err
 	}
-	if err := e.Run("ufw", "allow", "80/tcp", "comment", "'HTTP (ACME/fallback)'"); err != nil {
+	if err := e.Run("ufw", "allow", "80/tcp", "comment", "HTTP (ACME/fallback)"); err != nil {
 		return err
 	}
-	if err := e.Run("ufw", "allow", "443/tcp", "comment", "'HTTPS / VLESS fallback'"); err != nil {
+	if err := e.Run("ufw", "allow", "443/tcp", "comment", "HTTPS / VLESS fallback"); err != nil {
 		return err
 	}
 
 	if panelIP != "" {
 		panelPortStr := strconv.Itoa(panelPort)
-		err := e.Run("ufw", "allow", "from", panelIP, "to", "any", "port", panelPortStr, "proto", "tcp", "comment", "'"+remnanodeRulePrefix+"'")
+		err := e.Run("ufw", "allow", "from", panelIP, "to", "any", "port", panelPortStr, "proto", "tcp", "comment", remnanodeRulePrefix)
 		if err != nil {
 			e.sysWarn("Не удалось восстановить ограниченное правило UFW для панели Remnawave.")
 			if panelRuleUpdated && savedIP != "" {
-				if err := e.Run("ufw", "allow", "from", savedIP, "to", "any", "port", strconv.Itoa(savedPort), "proto", "tcp", "comment", "'"+remnanodeRulePrefix+"'"); err != nil {
+				if err := e.Run("ufw", "allow", "from", savedIP, "to", "any", "port", strconv.Itoa(savedPort), "proto", "tcp", "comment", remnanodeRulePrefix); err != nil {
 					e.sysWarn("Не удалось восстановить ограниченное правило UFW для панели Remnawave.")
 				}
 			}
