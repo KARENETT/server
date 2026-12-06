@@ -2,9 +2,9 @@
 
 <img src="logo.png" alt="KARENET" width="240"  />
 
-`setup-cli` — интерактивный Go-установщик для настройки Ubuntu/Debian-сервера.
+Интерактивный набор скриптов для быстрой, безопасной и повторяемой настройки Ubuntu/Debian сервера.
 
-[![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go.dev/)
+[![Shell](https://img.shields.io/badge/Shell-Bash-121011?style=for-the-badge&logo=gnu-bash&logoColor=white)](https://www.gnu.org/software/bash/)
 [![Ubuntu/Debian](https://img.shields.io/badge/OS-Ubuntu%20%7C%20Debian-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)](https://ubuntu.com)
 [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
@@ -22,9 +22,10 @@
 - сетевые оптимизации (BBR/sysctl/TFO);
 - установка dev-инструментов и runtime-компонентов;
 - развёртывание RemnaNode и self-steal Caddy/Nginx через Docker Compose;
-- интерактивное меню и CLI-команды через `setup-cli`.
+- интерактивное меню и CLI-команды через `setup.sh` и `setup-cli`.
 
-В меню `setup-cli` используйте ↑/↓ или введите номер пункта, затем нажмите Enter. `0` возвращает назад или закрывает главное меню. В пайпе вывод остаётся текстовым; `NO_COLOR=1` отключает цвет в терминале.
+В меню `setup.sh` и `setup-cli` используйте ↑/↓ или введите номер пункта,
+затем нажмите Enter. `0` возвращает назад или закрывает главное меню.
 
 ---
 
@@ -49,7 +50,7 @@
 - Настройка sysctl hardening и congestion control (BBR)
 - Оптимизация сети (MSS clamp, TCP tweaks)
 - Установка Docker и вспомогательных пакетов
-- Модули Bun, uv, ZSH и системные утилиты
+- Модули Node.js, uv, ZSH и системные утилиты
 
 </td>
 </tr>
@@ -59,10 +60,16 @@
 
 ## ⚡ Быстрый старт
 
-Загрузчик устанавливает релизный бинарник Linux amd64/arm64 после проверки SHA-256:
+Запуск напрямую из GitHub:
 
 ```bash
-curl -fsSL setup.haxgun.dev | sudo bash
+bash <(curl -fsSL https://raw.githubusercontent.com/KARENETT/server/main/setup.sh)
+```
+
+Или сразу с `sudo`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/KARENETT/server/main/setup.sh | sudo bash
 ```
 
 Локальный запуск после установки:
@@ -71,9 +78,6 @@ curl -fsSL setup.haxgun.dev | sudo bash
 sudo setup-cli
 ```
 
-Для перехода со старой версии повторите установку командой из раздела «Быстрый старт». После этого используйте только `setup-cli`.
-
-При запуске `sudo setup-cli` без аргументов установленный CLI проверяет обновления, устанавливает новый релиз и открывает меню уже в новой версии. Если GitHub недоступен или обновление не удалось, меню открывается в текущей версии. Обновляется только CLI, не установленные сервисы.
 ---
 
 ## ⚙️ Модули установки
@@ -83,18 +87,18 @@ sudo setup-cli
 | System | Базовые системные пакеты, user/system tweaks |
 | Network | sysctl hardening, BBR, network tuning, Caddy/Nginx self-steal, Psiphon |
 | Security | SSH, firewall (в том числе ограничение порта RemnaNode IP панели), fail2ban, trafficguard, опциональная блокировка торрентов через ds-guard |
-| Runtime | Docker, Bun, uv, ZSH, XanMod, WARP Native |
+| Runtime | Docker, Node.js, uv, ZSH, XanMod, WARP Native |
 | Monitoring | Beszel Agent |
 
-**Beszel Agent:** выберите `7` в главном меню. Нужен запущенный Docker с Compose и установленный UFW. В [Beszel Hub](https://www.beszel.dev/guide/agent-installation) откройте **Add System**, скопируйте `KEY` и `TOKEN` и укажите URL Hub (`http://localhost:8090` по умолчанию, если Hub на той же машине). В конце введите IP, с которого Hub подключается к агенту: установщик добавит правило UFW для этого адреса на `45876/tcp`. Установщик не включает UFW автоматически и не удаляет ранее добавленные правила. Конфигурация сохраняется в `/opt/beszel/docker-compose.yml` с правами `0600`; повторный запуск сохраняет реквизиты подключения. Для метрик контейнеров агент получает доступ к сокету Docker.
+**Beszel Agent:** выберите `7` в главном меню. Нужен запущенный Docker с Compose. В [Beszel Hub](https://www.beszel.dev/guide/agent-installation) откройте **Add System**, скопируйте `KEY` и `TOKEN` и введите их вместе с URL Hub. Установщик сохраняет `/opt/beszel/docker-compose.yml` с правами `0600`; повторный запуск использует существующий файл. Агент подключается к Hub исходящим WebSocket, не открывая входящий порт. Для сбора метрик контейнеров агент получает доступ к сокету Docker.
 
-При полной установке (`4`) открывается общий чек-лист модулей; Beszel Agent — отдельный пункт списка.
+При полной установке (`4`) скрипт отдельно предлагает установить Beszel Agent. По умолчанию агент пропускается.
 
 ## 🔐 RemnaNode и self-steal
 
-Главное меню разделяет настройки: `1` — сервер, `2` — RemnaNode, `3` — self-steal, `4` — полная настройка сервера, `5` — выборочная установка. Путь к установке RemnaNode: `2 → 1`; self-steal: `3 → 1`. При переустановке self-steal с существующим сайтом скрипт предлагает заменить шаблон.
+Главное меню разделяет настройки: `1` — сервер, `2` — RemnaNode, `3` — self-steal, `4` — полная настройка сервера, `5` — выборочная установка. Путь к установке RemnaNode: `2 → 1`; self-steal: `3 → 1`. При переустановке self-steal с существующим сайтом скрипт предлагает заменить шаблон. Выборочная установка (`5`) использует идентификаторы модулей: RemnaNode `26`, self-steal `24`.
 
-Интерфейс скрипта всегда русский, независимо от локали сервера. В чек-листе выбора модулей (пункты `4` и `5`) перемещайтесь стрелками ↑/↓, отмечайте модули пробелом (отмеченные строки горят зелёным) и запускайте установку клавишей Enter; можно ввести номера и диапазоны, например `3 5-7`; номера RemnaNode и self-steal — `26` и `24`. `q` отменяет установку без изменений. Отдельных подтверждений для отмеченных модулей больше нет; RemnaNode и self-steal по-прежнему запрашивают свои параметры установки. Сервер не перезагружается автоматически. RemnaNode, self-steal и WARP Native настраиваются отдельно.
+Интерфейс скрипта всегда русский, независимо от локали сервера. Пункт `4` сначала запрашивает порт SSH (по умолчанию `33556`), затем применяет основные настройки сервера. Блокировка торрентов и установка Beszel Agent требуют отдельного подтверждения. Сервер не перезагружается автоматически. RemnaNode, self-steal и WARP Native настраиваются отдельно.
 
 - RemnaNode создаётся в `/opt/remnanode/docker-compose.yml`; скрипт запрашивает IP панели, TCP-порт ноды (по умолчанию `30100`) и скрытый `SECRET_KEY`. UFW разрешает порт ноды только с IP панели; правило сохраняется для восстановления после сброса UFW. После добавления правила установка принудительно выполняет `ufw --force enable`; если SSH-порт не разрешён во входящих правилах, соединение с сервером может оборваться. Ключ хранится в `/opt/remnanode/.env` с правами `600`. Создаётся `/var/log/remnanode`; если `logrotate` отсутствует, он устанавливается, а правила ротации записываются в `/etc/logrotate.d/remnanode` (`size 50M`, 5 архивов, gzip, `copytruncate`) и проверяются командой `logrotate -vf`. Параметр `-f` принудительно ротирует существующие непустые логи и архивирует их также при повторной установке.
 - Self-steal создаёт Caddy/Nginx Compose-стек в `/opt/remnanode/web` и запрашивает домены `raw` и `xhttp`. DNS должен вести прямо на сервер; TCP/80 нужен для ACME. NGINX принимает TCP/443 и TCP/9443 и передаёт RAW на `127.0.0.1:10443`, XHTTP — на `127.0.0.1:10444`; оба Xray inbound должны принимать PROXY protocol. Caddy обслуживает оба домена на `127.0.0.1:9444` и перенаправляет HTTP для обоих. Установщик добавляет правила UFW для TCP/80, 443 и 9443. Compose-проект называется `remnanode-web`.
@@ -111,7 +115,7 @@ sudo setup-cli
 
 В подменю self-steal (`3 → 9`) можно изменить домены RAW и XHTTP; пустой ввод оставляет прежнее значение. Перед применением направьте DNS на сервер, затем отдельно обновите соответствующие Host/SNI в профиле RemnaNode.
 
-В меню ошибка показывается перед возвратом к выбору действия. Команды CLI завершаются ненулевым кодом при ошибке.
+При ошибке действия в интерактивном меню скрипт возвращается в главное меню. Команды CLI сохраняют ненулевой код завершения при ошибке.
 
 
 Без аргументов `setup-cli` открывает меню. Те же функции доступны из командной строки:
@@ -131,17 +135,15 @@ sudo setup-cli update
 sudo setup-cli --version
 ```
 
-Релизные бинарники скачиваются с GitHub Releases. Для ручной установки обновления используйте пункт **6** в главном меню или `sudo setup-cli update`; `sudo setup-cli check-updates` только проверяет версию.
+Обновление скрипта выполняется только явно через `update`; при старте меню сеть не проверяется. Загрузчик сначала использует GitHub Raw, затем jsDelivr как запасной источник. Конфигурации Compose, Caddy и NGINX проверяются до запуска. При ошибке проверки или запуска скрипт восстанавливает предыдущую конфигурацию; ручные изменения не перезаписываются — рядом создаётся `.new-<версия>` и выводится diff. Для управляемых файлов сохраняются контрольная сумма `.karenet.sha256` и резервная копия `.bak`. `SECRET_KEY` хранится отдельно в `/opt/remnanode/.env` и сохраняется при повторной настройке.
 
 
 ---
 
 ## 📁 Структура репозитория
 
-- `setup.sh` — загрузчик релизного бинарника
-- `cmd/setup-cli/` — меню, команды CLI и обновление
-- `internal/setup/` — модули настройки сервера
-- `internal/ui/` — терминальный интерфейс на Lip Gloss, визуальный ориентир — [tested](https://github.com/PalMeany/tested-cli)
+- `setup.sh` — интерактивный установщик с отдельными меню сервера, RemnaNode и self-steal
+- `scripts/modules/` — независимые модули настройки
 - `scripts/assets/selfsteal/index.html` — шаблон VEILSTORE для Caddy self-steal
 - `scripts/assets/selfsteal/speedtest/index.html` — шаблон SpeedtestFast.PRO
 - `scripts/assets/selfsteal/devboard/index.html` — шаблон DevBoard (канбан-доска)
@@ -151,6 +153,8 @@ sudo setup-cli --version
 - `scripts/assets/selfsteal/technews/index.html` — шаблон Kernel Daily (IT-новости)
 
 Шаблон сайта можно изменить после установки: пункт `10` в меню self-steal или `sudo setup-cli selfsteal template`. Повторная настройка self-steal (`3 → 1`) при существующем `site/index.html` спрашивает, заменить ли шаблон. Перед заменой текущий файл сохраняется в `index.html.bak`; файлы сохраняют свою локальную логику без внешних зависимостей, кроме Tailwind CDN и Google Fonts.
+- `scripts/utils.sh` — общие функции и helper-утилиты
+- `translation/ru.sh` — русскоязычный интерфейс
 - `skills/remnawave-xray/` и `.agents/skills/remnawave-xray/SKILL.md` — upstream-справочник Remnawave/Xray и его роутер; оба распространяются отдельно по AGPL-3.0
 
 ---
@@ -161,10 +165,9 @@ sudo setup-cli --version
 # Клонировать проект
 git clone git@github.com:KARENETT/server.git
 
-# Собрать и запустить из исходников (Go 1.24+)
+# Запустить локально
 cd server
-go build -o setup-cli ./cmd/setup-cli
-sudo ./setup-cli
+sudo bash setup.sh
 ```
 
 ---
