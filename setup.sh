@@ -10,7 +10,7 @@ case "$SCRIPT_SOURCE" in
     *) SCRIPT_SOURCE="$(readlink -f -- "$SCRIPT_SOURCE" 2>/dev/null || printf '%s' "$SCRIPT_SOURCE")" ;;
 esac
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" 2>/dev/null && pwd || pwd)"
-SCRIPT_VERSION="2.1.1"
+SCRIPT_VERSION="2.2.0"
 
 LANGUAGE="ru"
 export LANGUAGE
@@ -141,11 +141,7 @@ source "$SCRIPT_DIR/scripts/config.sh"
 source "$SCRIPT_DIR/scripts/utils.sh"
 source "$SCRIPT_DIR/translation/ru.sh"
 
-BRIGHT_GREEN=$'\033[1;92m'
-GRAY=$'\033[0;90m'
-RESET_COLOR=$'\033[0m'
-BOLD=$'\033[1m'
-PROMPT_PREFIX="${BRIGHT_GREEN}[?]${RESET_COLOR}"
+PROMPT_PREFIX="${ACCENT}[?]${NC}"
 
 # Загрузка модулей
 source "$MODULES_DIR/user.sh"
@@ -531,17 +527,17 @@ menu_frame() {
     done
     printf -v border '%*s' "$((width + 2))" ''
     border=${border// /─}
-    printf '%s╭%s╮%s\n' "$BRIGHT_GREEN" "$border" "$RESET_COLOR"
-    printf '%s│ %s%s%*s%s %s│%s\n' "$BRIGHT_GREEN" "$BOLD" "$title" \
-        "$((width - ${#title}))" '' "$RESET_COLOR" "$BRIGHT_GREEN" "$RESET_COLOR"
+    printf '%s╭%s╮%s\n' "$BORDER" "$border" "$NC"
+    printf '%s│ %s%s%s%*s%s %s│%s\n' "$BORDER" "$ACCENT" "$BOLD" "$title" \
+        "$((width - ${#title}))" '' "$NC" "$BORDER" "$NC"
     if (($#)); then
-        printf '%s├%s┤%s\n' "$BRIGHT_GREEN" "$border" "$RESET_COLOR"
+        printf '%s├%s┤%s\n' "$BORDER" "$border" "$NC"
         for line; do
-            printf '%s│ %s%s%*s %s│%s\n' "$BRIGHT_GREEN" "$RESET_COLOR" \
-                "$line" "$((width - ${#line}))" '' "$BRIGHT_GREEN" "$RESET_COLOR"
+            printf '%s│ %s%s%*s %s│%s\n' "$BORDER" "$NC" "$line" \
+                "$((width - ${#line}))" '' "$BORDER" "$NC"
         done
     fi
-    printf '%s╰%s╯%s\n' "$BRIGHT_GREEN" "$border" "$RESET_COLOR"
+    printf '%s╰%s╯%s\n' "$BORDER" "$border" "$NC"
 }
 
 clear_screen() {
@@ -634,7 +630,7 @@ menu_pick() {
                 tone=normal
                 if [[ -n "${menu_colors[i]}" ]]; then
                     case "${menu_colors[i]}" in
-                        "$BRIGHT_GREEN") tone=accent ;;
+                        "$ACCENT") tone=accent ;;
                         "$YELLOW") tone=warning ;;
                         "$RED") tone=danger ;;
                     esac
@@ -666,12 +662,12 @@ menu_pick() {
             if [[ -z "${menu_ids[i]}" ]]; then
                 printf '%b   %s%b\n' "${menu_colors[i]}" "${menu_labels[i]}" "$NC"
             elif [[ "$i" == "$active" ]]; then
-                printf '%s▸ \033[1;97;42m %s %s\n' "$BRIGHT_GREEN" "${menu_labels[i]}" "$RESET_COLOR"
+                printf '%s▸%s  %s\n' "$ACCENT" "$NC" "${menu_labels[i]}"
             else
                 printf '%b   %s%b\n' "${menu_colors[i]}" "${menu_labels[i]}" "$NC"
             fi
         done
-        printf '\n%s↑/↓ или номер пункта · Enter — выбрать%s\n' "$GRAY" "$RESET_COLOR"
+        printf '\n%s↑/↓ или номер пункта · Enter — выбрать%s\n' "$GRAY" "$NC"
         if [[ -n "$menu_footer" ]]; then printf '%s\n' "$menu_footer"; fi
         printf '%s %s %s' "$PROMPT_PREFIX" "$prompt" "$digits"
         IFS= read -rsn1 key || return 1
@@ -742,16 +738,16 @@ show_menu() {
         "$(printf '%-12s %s' "$(t status_caddy_label)" "$(t "status_$(menu_container_state caddy "$docker_available")")")" \
         "$(printf '%-12s %s' "$(t status_nginx_label)" "$(t "status_$(menu_container_state nginx "$docker_available")")")")"
     menu_group category_services
-    menu_item 1 "$(t opt_server_settings) →" "$BRIGHT_GREEN"
-    menu_item 2 "$(t opt_remnanode_settings) →" "$BRIGHT_GREEN"
-    menu_item 3 "$(t opt_selfsteal_settings) →" "$BRIGHT_GREEN"
+    menu_item 1 "$(t opt_server_settings) →" "$ACCENT"
+    menu_item 2 "$(t opt_remnanode_settings) →" "$ACCENT"
+    menu_item 3 "$(t opt_selfsteal_settings) →" "$ACCENT"
     menu_item 4 "$(t opt_beszel_install)"
     menu_group category_quick
     menu_item 5 "$(t opt_1)"
     menu_item 6 "$(t opt_2)"
     menu_item 7 "$(t opt_22)" "$YELLOW"
     menu_item 0 "$(t opt_0)"
-    menu_footer="${GRAY}$(t quick_launch): ${BRIGHT_GREEN}setup-cli${RESET_COLOR}"
+    menu_footer="${GRAY}$(t quick_launch): ${ACCENT}setup-cli${NC}"
 }
 
 show_server_settings_menu() {
@@ -831,7 +827,7 @@ show_remnanode_menu() {
     case "$state" in
         missing)
             menu_group category_install
-            menu_item 1 "$(t opt_remnanode_install)" "$BRIGHT_GREEN"
+            menu_item 1 "$(t opt_remnanode_install)" "$ACCENT"
             ;;
         unavailable)
             menu_group category_monitor
@@ -885,7 +881,7 @@ show_selfsteal_menu() {
     case "$state" in
         missing)
             menu_group category_install
-            menu_item 1 "$(t opt_selfsteal_install)" "$BRIGHT_GREEN"
+            menu_item 1 "$(t opt_selfsteal_install)" "$ACCENT"
             ;;
         unavailable)
             menu_group category_monitor

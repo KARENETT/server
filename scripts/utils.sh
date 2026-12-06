@@ -2,30 +2,26 @@
 
 # Функции логирования
 log() {
-    local message="[$(date +'%Y-%m-%d %H:%M:%S')] $1"
-    echo -e "${GREEN}${message}${NC}"
+    printf '%s[%s]%s %b\n' "$GRAY" "$(date +'%Y-%m-%d %H:%M:%S')" "$NC" "$1"
 }
 
 error() {
-    local message="[ОШИБКА] $1"
-    echo -e "${RED}${message}${NC}"
+    printf '%b[ОШИБКА]%s %b\n' "$RED" "$NC" "$1"
     return 1
 }
 
 warning() {
-    local message="[ПРЕДУПРЕЖДЕНИЕ] $1"
-    echo -e "${YELLOW}${message}${NC}"
+    printf '%b[ПРЕДУПРЕЖДЕНИЕ]%s %b\n' "$YELLOW" "$NC" "$1"
 }
 
 info() {
-    local message="[ИНФОРМАЦИЯ] $1"
-    echo -e "${BRIGHT_GREEN}${message}${NC}"
+    printf '%s[ИНФОРМАЦИЯ]%s %s\n' "$ACCENT" "$NC" "$1"
 }
 
 # Функция проверки успешности выполнения команды
 check_success() {
     if [ $? -eq 0 ]; then
-        log "✓ $1"
+        log "${GREEN}✓${NC} $1"
         return 0
     else
         error "✗ $1"

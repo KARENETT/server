@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/gdamore/tcell/v2"
+	"golang.org/x/sys/unix"
 )
 
 func main() {
@@ -21,46 +21,28 @@ func main() {
 	}
 }
 
-// tview.SetScreen calls Init synchronously but discards its error.
-type checkedScreen struct {
-	tcell.Screen
-	initErr error
-}
-
-func (s *checkedScreen) Init() error {
-	s.initErr = s.Screen.Init()
-	return s.initErr
-}
-
 // run wires stdin to the protocol parser and stdout to the single-ID answer.
-// The screen is opened on the controlling terminal (/dev/tty) because stdout
-// belongs to the protocol answer.
+// The screen and keyboard live on the controlling terminal (/dev/tty)
+// because stdout belongs to the protocol answer.
 func run(in *os.File, out *os.File) error {
 	m, err := parseMenu(in)
 	if err != nil {
 		return err
 	}
-
-	tty, err := tcell.NewDevTty()
-	if err != nil {
-		return fmt.Errorf("open controlling terminal: %w", err)
-	}
-	screen, err := tcell.NewTerminfoScreenFromTty(tty)
-	if err != nil {
-		_ = tty.Close()
-		return fmt.Errorf("initialize terminal screen: %w", err)
-	}
-	// Once the screen is on the app, tview owns its lifecycle: Stop() Fini's
-	// it, and tcell's finalize() restores the terminal and closes the tty.
-	checked := &checkedScreen{Screen: screen}
-	choice := runPicker(checked, m)
-	if checked.initErr != nil {
-		_ = tty.Close()
-		return fmt.Errorf("initialize terminal screen: %w", checked.initErr)
-	}
+	choice := runPicker(m)
 	if choice == "" {
 		return fmt.Errorf("picker failed")
 	}
 	_, err = fmt.Fprintln(out, choice)
 	return err
+}
+
+// ttyFlushInput discards unread input bytes from the terminal so typed-ahead
+// keys never surface in the Bash prompt after the picker exits.
+func ttyFlushInput(tty *os.File) error {
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, tty.Fd(), unix.TCIFLUSH, 0)
+	if errno != 0 {
+		return errno
+	}
+	return nil
 }

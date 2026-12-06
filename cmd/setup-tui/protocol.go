@@ -140,37 +140,28 @@ func (m *menu) hasID(id string) bool {
 	return false
 }
 
-// statusText returns the trailing status lines of the intro (everything
-// after the Bash frame's closing border), without the frame itself.
+// statusText returns the status lines of the intro: status rows the Bash
+// side renders inside the frame (below the title) plus trailing lines after
+// the frame's closing border. Submenu statuses live below the frame; the
+// main menu keeps its statuses inside it.
 func (m *menu) statusText() string {
 	_, status := m.titleAndStatus()
 	return status
 }
 
-// frameText returns the intro up to and including the frame's closing
-// border, so the status block is not rendered twice. Without a frame it
-// returns the whole intro.
-func (m *menu) frameText() string {
-	lines := strings.Split(m.intro, "\n")
-	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "╰") {
-			return strings.Join(lines[:i+1], "\n")
-		}
-	}
-	return m.intro
-}
-
-// titleAndStatus splits the Bash menu frame intro into its title line and the
-// trailing status text. A frame looks like:
+// titleAndStatus splits the Bash menu frame intro into its title line and
+// the status text. A frame looks like:
 //
 //	╭───────╮
 //	│ Title │
-//	├───────┤   (optional, when extra lines are passed)
-//	│ ...   │
+//	├───────┤   (optional divider)
+//	│ ...   │   (optional interior status rows)
 //	╰───────╯
 //	<status lines, if any>
 //
-// Without a frame, the first non-empty line is the title.
+// Interior status rows (the main menu keeps its statuses inside the frame)
+// and trailing lines (submenu statuses live below the frame) are both part
+// of the status text. Without a frame, the first non-empty line is the title.
 func (m *menu) titleAndStatus() (title, status string) {
 	lines := strings.Split(m.intro, "\n")
 	trim := func(lines []string) string {
@@ -188,12 +179,29 @@ func (m *menu) titleAndStatus() (title, status string) {
 		t = strings.TrimPrefix(t, "│ ")
 		t = strings.TrimSuffix(t, " │")
 		title = strings.TrimSpace(t)
+		var interior, trailing []string
+		closed, trailingStart := false, true
 		for i, line := range lines {
-			if strings.HasPrefix(strings.TrimSpace(line), "╰") {
-				status = trim(lines[i+1:])
-				break
+			if i < 2 {
+				continue
+			}
+			t := strings.TrimSpace(line)
+			switch {
+			case strings.HasPrefix(t, "╰"):
+				closed = true
+			case closed:
+				if strings.TrimSpace(line) != "" {
+					trailingStart = false
+				}
+				if !trailingStart {
+					trailing = append(trailing, line)
+				}
+			case strings.HasPrefix(t, "├"):
+			case strings.HasPrefix(t, "│"):
+				interior = append(interior, strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(t, "│ "), " │")))
 			}
 		}
+		status = trim(append(interior, trailing...))
 		return title, status
 	}
 	for i, line := range lines {

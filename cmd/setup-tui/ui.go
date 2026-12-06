@@ -1,245 +1,262 @@
+// Package main renders the KARENET setup menus with Bubble Tea and
+// Lip Gloss, styled after PalMeany/tested-cli: a warm cream→gold→caramel
+// brand title, a subtle rounded neutral status card, semantic status
+// colors and a gold pointer on the cursor row. The palette keeps the
+// Bash side's ANSI256 conventions (accent 222, border 240, dim 246,
+// good 150, warn 179, bad 173).
 package main
 
 import (
-	"fmt"
 	"os"
 	"strings"
 
-	"github.com/gdamore/tcell/v2"
-	"github.com/rivo/tview"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 )
 
-// toneTag maps the protocol tones to tview color tags. The picker keeps the
-// Bash palette: green accent, yellow for updates, red for destructive rows.
-var toneTag = map[string]string{
-	toneAccent:  "[green]",
-	toneWarning: "[yellow]",
-	toneDanger:  "[red]",
+// termColor mirrors tested-cli's CompleteColor convention: truecolor with
+// downsampled ANSI256 and ANSI fallbacks.
+func termColor(trueHex, ansi256, ansi string) lipgloss.TerminalColor {
+	return lipgloss.CompleteColor{TrueColor: trueHex, ANSI256: ansi256, ANSI: ansi}
 }
 
-// picker holds the widgets and state of one open menu.
-type picker struct {
-	app       *tview.Application
-	intro     *tview.TextView // full Bash frame on tall screens
-	introFull string          // complete intro, restored when growing
-	title     string          // first line only, for small screens
-	compact   bool
-	status    *tview.TextView
-	body      *tview.Flex
-	list      *tview.List
-	footer    *tview.TextView
-	hint      *tview.TextView
-	menu      *menu
-	ids       []string // list row index -> item ID
-	digits    string   // typed digits awaiting Enter
-	choice    string   // ID confirmed with Enter, empty until then
-	colorize  bool     // false under NO_COLOR
+// palette holds the active theme. The dark palette matches the tested-cli
+// dark stops; the light palette uses darker high-contrast stops so text
+// stays legible on light terminals.
+type palette struct {
+	brand    []lipgloss.TerminalColor // cream → gold → caramel, truecolor stops
+	brand256 []lipgloss.TerminalColor // same ramp as discrete ANSI256 stops
+	accent   lipgloss.TerminalColor
+	dim      lipgloss.TerminalColor
+	border   lipgloss.TerminalColor
+	good     lipgloss.TerminalColor
+	warn     lipgloss.TerminalColor
+	bad      lipgloss.TerminalColor
+	key      lipgloss.TerminalColor // numbers, keyboard bar
+	ink      lipgloss.TerminalColor // text on accent background
 }
 
-// runPicker opens the menu and blocks until the user confirms an ID or backs
-// out. The returned string is the ID to print to stdout: the confirmed ID, or
-// "0" after Esc/q/Ctrl+C, or "" on a terminal error.
-func runPicker(screen tcell.Screen, m *menu) string {
-	p := buildPicker(screen, m)
-	if checked, ok := screen.(*checkedScreen); ok && checked.initErr != nil {
-		return ""
-	}
-	if err := p.app.Run(); err != nil {
-		return ""
-	}
-	if p.choice != "" {
-		return p.choice
-	}
-	return chooseQuit
+var darkPal = palette{
+	brand: []lipgloss.TerminalColor{
+		termColor("#F6F2EA", "255", "15"),
+		termColor("#E8C48A", "222", "3"),
+		termColor("#D4A36A", "180", "3"),
+	},
+	brand256: []lipgloss.TerminalColor{
+		lipgloss.Color("255"), lipgloss.Color("230"), lipgloss.Color("222"),
+		lipgloss.Color("180"), lipgloss.Color("179"),
+	},
+	accent: termColor("#E8C48A", "222", "3"),
+	dim:    termColor("#948B80", "246", "8"),
+	border: termColor("#524940", "240", "8"),
+	good:   termColor("#9FCF8F", "150", "2"),
+	warn:   termColor("#E3B35F", "179", "3"),
+	bad:    termColor("#E2786A", "173", "1"),
+	key:    termColor("#B8AFA4", "249", "7"),
 }
 
-// itemText colors the Bash label with its tone. Labels are escaped first so
-// brackets in translated text never read as tview markup.
-func (p *picker) itemText(e entry) string {
-	text := e.label
-	if e.group != "" {
-		text = e.group + " ·" + text
-	}
-	if !p.colorize {
-		return text
-	}
-	text = tview.Escape(text)
-	if tag := toneTag[e.tone]; tag != "" {
-		return tag + text + "[-]"
-	}
-	return text
+var lightPal = palette{
+	brand: []lipgloss.TerminalColor{
+		termColor("#26211C", "235", "0"),
+		termColor("#A06E22", "136", "3"),
+		termColor("#9A631A", "130", "3"),
+	},
+	brand256: []lipgloss.TerminalColor{
+		lipgloss.Color("235"), lipgloss.Color("94"), lipgloss.Color("136"),
+		lipgloss.Color("130"), lipgloss.Color("130"),
+	},
+	accent: termColor("#9A631A", "130", "3"),
+	dim:    termColor("#786F65", "243", "8"),
+	border: termColor("#A89F94", "248", "7"),
+	good:   termColor("#2D7A3E", "28", "2"),
+	warn:   termColor("#A86A08", "130", "3"),
+	bad:    termColor("#B83B2E", "124", "1"),
+	key:    termColor("#5C5349", "240", "8"),
 }
 
-// buildPicker assembles the application widgets for menu m. It also installs
-// the screen on the application, which Init()s it; size the screen after
-// this returns and before Run's first draw. Small screens (fewer than 14
-// rows) keep only the title line, the list and the hint.
-func buildPicker(screen tcell.Screen, m *menu) *picker {
-	p := &picker{menu: m, colorize: os.Getenv("NO_COLOR") == ""}
-	p.title, _ = m.titleAndStatus()
-	p.introFull = m.frameText()
-	p.intro = tview.NewTextView().SetDynamicColors(false).SetWrap(false)
-	p.intro.SetText(p.introFull)
+// rend is the output-bound Lip Gloss renderer: bound to /dev/tty, with an
+// explicitly chosen color profile, so no tty query ever consumes input.
+var (
+	rend     = lipgloss.NewRenderer(nil, termenv.WithProfile(termenv.Ascii))
+	pal      = darkPal       // value copy; initRenderer/lightOrDark assign new values
+	colorize = false         // false under NO_COLOR or a non-color terminal
+	profile  = termenv.Ascii // recorded for brand() stop selection
+)
 
-	if status := m.statusText(); status != "" {
-		p.status = tview.NewTextView().SetDynamicColors(false).SetWrap(false)
-		p.status.SetText(status)
-	}
-
-	p.list = tview.NewList()
-	p.list.ShowSecondaryText(false)
-	p.list.SetWrapAround(true)
-	p.list.SetMainTextColor(tcell.ColorDefault)
-	p.list.SetShortcutColor(tcell.ColorDefault)
-	p.list.SetDoneFunc(func() { p.stop(true) })
-	for _, e := range m.items {
-		p.ids = append(p.ids, e.id)
-		p.list.AddItem(p.itemText(e), "", 0, func() {
-			p.confirm(e.id)
-		})
-	}
-	if p.colorize {
-		p.list.SetSelectedBackgroundColor(toneTagBG)
-		p.list.SetSelectedTextColor(tcell.ColorBlack)
+// initRenderer binds the renderer to w (the controlling terminal) with the
+// color profile from environment variables only — never from a terminal
+// query. COLORFGBG selects the light palette (last field 7, 15 or 231);
+// missing COLORFGBG means the dark palette and terminal-default text.
+func initRenderer(w *os.File) {
+	rend = lipgloss.NewRenderer(w, termenv.WithTTY(true))
+	profile = rend.ColorProfile()
+	colorize = profile != termenv.Ascii
+	if colorize {
+		pal = lightOrDark()
 	} else {
-		// Reverse video keeps the cursor visible without any color choice.
-		p.list.SetUseStyleTags(false, false)
-		p.list.SetSelectedStyle(tcell.StyleDefault.Reverse(true))
+		pal = darkPal // palette is unused when colors are off
 	}
+}
 
-	p.hint = tview.NewTextView().SetDynamicColors(false).SetWrap(false)
-	p.updateHint()
-
-	body := tview.NewFlex().SetDirection(tview.FlexRow)
-	body.AddItem(p.intro, strings.Count(m.frameText(), "\n")+1, 0, false)
-	if p.status != nil {
-		body.AddItem(p.status, 0, 1, false)
+func lightOrDark() palette {
+	c := os.Getenv("COLORFGBG")
+	switch strings.TrimSpace(c[strings.LastIndexByte(c, ';')+1:]) {
+	case "7", "15", "231":
+		return lightPal
 	}
-	body.AddItem(p.list, 0, 4, true)
-	body.AddItem(nil, 1, 0, false)
+	return darkPal
+}
 
-	root := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(body, 0, 1, true)
-	if m.footer != "" {
-		p.footer = tview.NewTextView().SetDynamicColors(false).SetWrap(false)
-		p.footer.SetText(m.footer)
-		root.AddItem(p.footer, 1, 0, false)
+// style returns a new style bound to the active renderer.
+func style() lipgloss.Style {
+	return rend.NewStyle()
+}
+
+// brand colors the title cream → gold → caramel (bold). TrueColor and
+// ANSI256 profiles each use their own discrete stops, like tested-cli:
+// no interpolation, no bespoke hex blending.
+func brand(s string) string {
+	if !colorize {
+		return s
 	}
-	root.AddItem(p.hint, 1, 0, false)
-	if !p.colorize {
-		root.SetBackgroundColor(tcell.ColorDefault)
-		body.SetBackgroundColor(tcell.ColorDefault)
-		p.list.SetBackgroundColor(tcell.ColorDefault)
-		for _, view := range []*tview.TextView{p.intro, p.status, p.footer, p.hint} {
-			if view != nil {
-				view.SetBackgroundColor(tcell.ColorDefault)
-				view.SetTextColor(tcell.ColorDefault)
-			}
+	stops := pal.brand
+	if profile != termenv.TrueColor {
+		stops = pal.brand256
+	}
+	rs := []rune(s)
+	n := len(rs)
+	var b strings.Builder
+	for i, r := range rs {
+		if r == ' ' {
+			b.WriteRune(r)
+			continue
+		}
+		t := 0.0
+		if n > 1 {
+			t = float64(i) / float64(n-1)
+		}
+		k := int(t * float64(len(stops)-1))
+		if k >= len(stops) {
+			k = len(stops) - 1
+		}
+		b.WriteString(style().Bold(true).Foreground(stops[k]).Render(string(r)))
+	}
+	return b.String()
+}
+
+// statusTone picks a semantic color for one status line. Translation
+// statuses from the Bash side: Работает / Остановлен / Не установлен /
+// Docker недоступен.
+func statusTone(s string) lipgloss.TerminalColor {
+	l := strings.ToLower(s)
+	if strings.Contains(l, "не установлен") || strings.Contains(l, "not installed") {
+		return pal.dim // neutral: absence is not an error
+	}
+	bad := []string{"ошиб", "недоступен", "не удалось", "fail", "error", "✗", "✖"}
+	warn := []string{"остановлен", "внимание", "устарел", "обнови", "warn", "⚠"}
+	good := []string{"работает", "готов", "успешн", "установлен", "ок", "ok", "✓", "✅", "done", "running"}
+	for _, w := range bad {
+		if strings.Contains(l, w) {
+			return pal.bad
 		}
 	}
-	p.body = body
+	for _, w := range warn {
+		if strings.Contains(l, w) {
+			return pal.warn
+		}
+	}
+	for _, w := range good {
+		if strings.Contains(l, w) {
+			return pal.good
+		}
+	}
+	return pal.dim
+}
 
-	p.app = tview.NewApplication().SetScreen(screen).SetInputCapture(p.input)
-	p.app.SetRoot(root, true)
-	p.app.SetBeforeDrawFunc(func(screen tcell.Screen) bool {
-		_, h := screen.Size()
-		p.resizeFor(h)
-		return false
-	})
+// picker is the Bubble Tea model of one open menu.
+type picker struct {
+	menu   *menu
+	ids    []string // item index -> item ID
+	sel    int      // highlighted item index
+	digits string   // typed digits awaiting Enter
+	choice string   // ID confirmed with Enter, empty until then
+	quit   bool
+	width  int
+	height int
+}
+
+// newPicker builds the model for menu m; the renderer must already be
+// initialized (initRenderer or a test renderer).
+func newPicker(m *menu) *picker {
+	p := &picker{menu: m}
+	for _, e := range m.items {
+		p.ids = append(p.ids, e.id)
+	}
 	return p
 }
 
-// resizeFor drops the status block and everything but the title line on
-// screens shorter than 14 rows, and restores the full Bash frame and status
-// again once the screen grows.
-func (p *picker) resizeFor(h int) {
-	compact := h < 14
-	if compact == p.compact {
-		return
+// Init does nothing; the initial WindowSizeMsg carries the real terminal
+// size, and until then the picker renders nothing.
+func (p *picker) Init() tea.Cmd { return nil }
+
+func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		p.width, p.height = msg.Width, msg.Height
+	case tea.KeyMsg:
+		p.key(msg)
 	}
-	p.compact = compact
-	body := p.body
-	if compact {
-		p.intro.SetText(p.title)
-		body.ResizeItem(p.intro, 1, 0)
-		if p.status != nil {
-			body.ResizeItem(p.status, 0, 0)
+	if p.quit {
+		return p, tea.Quit
+	}
+	return p, nil
+}
+
+// key preserves the Bash menu's keyboard behavior: digits jump to an exact
+// ID, Backspace edits them, Enter confirms the typed ID or the highlighted
+// row, arrows cycle with wrap-around and clear typed digits, Esc/q/Ctrl+C
+// back out.
+func (p *picker) key(msg tea.KeyMsg) {
+	switch msg.Type {
+	case tea.KeyRunes:
+		// A PTY may deliver several runes at once (typed or pasted IDs,
+		// grouped writes like "99").
+		allDigits := len(msg.Runes) > 0
+		for _, r := range msg.Runes {
+			if r < '0' || r > '9' {
+				allDigits = false
+				break
+			}
 		}
-		return
-	}
-	p.intro.SetText(p.introFull)
-	body.ResizeItem(p.intro, strings.Count(p.introFull, "\n")+1, 0)
-	if p.status != nil {
-		body.ResizeItem(p.status, 0, 1)
-	}
-}
-
-// toneTagBG is the accent green used for the cursor row.
-const toneTagBG = tcell.ColorGreen
-
-// confirm accepts an ID if it is one of the selectable items and closes the
-// TUI; an unknown ID leaves the menu open with a hint.
-func (p *picker) confirm(id string) {
-	if !p.menu.hasID(id) {
-		p.updateHint()
-		return
-	}
-	p.choice = id
-	p.stop(false)
-}
-
-// stop closes the TUI. quit is true when the user backed out without
-// choosing, in which case the picker reports the quit ID "0".
-func (p *picker) stop(quit bool) {
-	if quit {
-		p.choice = chooseQuit
-	}
-	p.app.Stop()
-}
-
-// input handles the keys tview List does not: digits (jump to an exact ID),
-// Backspace, Enter with typed digits, Esc, q and Ctrl+C. Arrow keys pass
-// through but clear typed digits, like the Bash menu does.
-func (p *picker) input(event *tcell.EventKey) *tcell.EventKey {
-	switch key := event.Key(); key {
-	case tcell.KeyRune:
-		switch r := event.Rune(); {
-		case r >= '0' && r <= '9':
-			p.digits += string(r)
+		switch {
+		case allDigits:
+			p.digits += string(msg.Runes)
 			p.jumpToTyped()
-			p.updateHint()
-		case r == 'q':
+		case msg.String() == "q":
 			p.stop(true)
 		}
-		return nil
-	case tcell.KeyBackspace, tcell.KeyBackspace2:
+	case tea.KeyBackspace:
 		if p.digits != "" {
 			p.digits = p.digits[:len(p.digits)-1]
 			p.jumpToTyped()
-			p.updateHint()
 		}
-		return nil
-	case tcell.KeyUp, tcell.KeyDown:
-		if p.digits != "" {
-			p.digits = ""
-			p.updateHint()
-		}
-		return event
-	case tcell.KeyEnter:
+	case tea.KeyUp:
+		p.digits = ""
+		p.sel = (p.sel - 1 + len(p.ids)) % len(p.ids)
+	case tea.KeyDown:
+		p.digits = ""
+		p.sel = (p.sel + 1) % len(p.ids)
+	case tea.KeyEnter:
 		if p.digits != "" {
 			p.confirm(p.digits)
-			return nil
+		} else {
+			p.confirm(p.ids[p.sel])
 		}
-		// Pass through so the List's own handler confirms the row.
-		return event
-	case tcell.KeyEscape:
+	case tea.KeyEsc, tea.KeyCtrlC:
 		p.stop(true)
-		return nil
-	case tcell.KeyCtrlC:
-		p.stop(true)
-		return nil
 	}
-	return event
 }
 
 // jumpToTyped highlights the exact item matching the typed digits, if any.
@@ -249,22 +266,247 @@ func (p *picker) jumpToTyped() {
 	}
 	for i, id := range p.ids {
 		if id == p.digits {
-			p.list.SetCurrentItem(i)
+			p.sel = i
 			return
 		}
 	}
 }
 
-// updateHint renders the prompt line: the Bash prompt plus typed digits, or
-// a notice when the typed number matches no item.
-func (p *picker) updateHint() {
-	text := p.menu.prompt
-	if p.digits != "" {
-		if p.menu.hasID(p.digits) {
-			text += " · " + p.digits
-		} else {
-			text += fmt.Sprintf(" · нет пункта %s", p.digits)
+// confirm accepts an ID if it is one of the selectable items and closes the
+// menu; an unknown ID leaves the menu open with a hint.
+func (p *picker) confirm(id string) {
+	if !p.menu.hasID(id) {
+		return
+	}
+	p.choice = id
+	p.stop(false)
+}
+
+// stop closes the picker. quit is true when the user backed out without
+// choosing, in which case the picker reports the quit ID "0".
+func (p *picker) stop(quit bool) {
+	if quit {
+		p.choice = chooseQuit
+	}
+	p.quit = true
+}
+
+// compactRows is the height under which the status card, the footer and
+// frame extras are dropped, leaving only title, list and keyboard bar.
+const compactRows = 14
+
+// runPicker drives the model on a real program. The returned string is the
+// ID to print to stdout: the confirmed ID, or "0" after Esc/q/Ctrl+C, or ""
+// on a terminal error.
+func runPicker(m *menu) string {
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return ""
+	}
+	defer tty.Close()
+	initRenderer(tty)
+	p := newPicker(m)
+	prog := tea.NewProgram(p,
+		tea.WithInput(tty),
+		tea.WithOutput(tty),
+		tea.WithAltScreen(),
+	)
+	if _, err := prog.Run(); err != nil {
+		return ""
+	}
+	if p.choice != "" {
+		return p.choice
+	}
+	return chooseQuit
+}
+
+// splitRow takes a Bash label (" 1. Настройки", "10. Сеть") and returns the
+// number and the text after it. Unparseable labels render whole.
+func splitRow(label string) (num, text string, ok bool) {
+	i := strings.Index(label, ". ")
+	if i < 0 {
+		return "", label, false
+	}
+	num = strings.TrimSpace(label[:i])
+	for _, r := range num {
+		if r < '0' || r > '9' {
+			return "", label, false
 		}
 	}
-	p.hint.SetText(text)
+	return num, label[i+2:], true
+}
+
+// truncated cuts rendered content to width cells per line (multi-line
+// blocks stay intact), keeping escape sequences.
+func truncated(s string, width int) string {
+	if width <= 0 {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = ansi.Truncate(l, width, "")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderRows draws the item window: numbers aligned in a fixed column,
+// group prefixes subdued, protocol tones semantic, gold pointer on the
+// cursor row. Without colors the pointer alone marks the selection.
+func (p *picker) renderRows(start, end, width int) []string {
+	var out []string
+	for i := start; i < end; i++ {
+		e := p.menu.items[i]
+		num, text, ok := splitRow(e.label)
+		if !ok {
+			out = append(out, truncated(p.rowLabel("", e.label, i), width))
+			continue
+		}
+		if e.group != "" {
+			text = style().Foreground(pal.dim).Render(e.group+" ·") + " " + text
+		}
+		numCol := style().Width(3).Align(lipgloss.Right).Render(num)
+		out = append(out, truncated(p.rowLabel(numCol+" ", text, i), width))
+	}
+	return out
+}
+
+// rowLabel composes one row with the pointer and tone colors.
+func (p *picker) rowLabel(numCol, text string, i int) string {
+	e := p.menu.items[i]
+	var pointer string
+	switch i {
+	case p.sel:
+		pointer = style().Bold(true).Foreground(pal.accent).Render("▸ ")
+	default:
+		pointer = "  "
+	}
+	if i == p.sel {
+		return pointer + numCol + style().Bold(true).Render(text)
+	}
+	textStyle := style()
+	switch e.tone {
+	case toneAccent:
+		textStyle = textStyle.Foreground(pal.accent)
+	case toneWarning:
+		textStyle = textStyle.Foreground(pal.warn)
+	case toneDanger:
+		textStyle = textStyle.Foreground(pal.bad)
+	}
+	return pointer + style().Foreground(pal.key).Render(numCol) + textStyle.Render(text)
+}
+
+// keyboardBar renders the one-line keyboard bar: the Bash prompt, typed
+// digits or the no-such-item notice, then the key hints.
+func (p *picker) keyboardBar() string {
+	dim := style().Foreground(pal.dim)
+	bar := dim.Render(p.menu.prompt)
+	if p.digits != "" {
+		if p.menu.hasID(p.digits) {
+			bar += " · " + style().Bold(true).Foreground(pal.accent).Render(p.digits)
+		} else {
+			bar += " · " + style().Foreground(pal.bad).Render("нет пункта "+p.digits)
+		}
+	}
+	return truncated(bar+" "+dim.Render("· ↑/↓ или номер пункта · Enter — выбрать · Esc/q — выход"), p.width)
+}
+
+// statusCard renders the status lines in a subtle rounded neutral card,
+// each line in its semantic color.
+func (p *picker) statusCard() string {
+	lines := strings.Split(p.menu.statusText(), "\n")
+	var body []string
+	for _, l := range lines {
+		if strings.TrimSpace(l) == "" {
+			body = append(body, "")
+			continue
+		}
+		body = append(body, style().Foreground(statusTone(l)).Render(l))
+	}
+	card := style().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(pal.border).
+		Padding(0, 1)
+	w := 0
+	for _, l := range lines {
+		if n := lipgloss.Width(l); n > w {
+			w = n
+		}
+	}
+	if p.width > 4 && w > p.width-4 {
+		// Keep the card inside narrow terminals: clip the widest rows.
+		w = p.width - 4
+		for i, l := range body {
+			body[i] = truncated(l, w)
+		}
+	}
+	if w > 0 {
+		card = card.Width(w + 2)
+	}
+	return card.Render(strings.Join(body, "\n"))
+}
+
+// View renders the whole menu. Heights under 14 rows keep only the title
+// line, the item window and the keyboard bar; wide content is truncated to
+// the terminal width.
+func (p *picker) View() string {
+	if p.width == 0 && p.height == 0 {
+		return ""
+	}
+	title, _ := p.menu.titleAndStatus()
+	status := p.menu.statusText()
+	compact := p.height > 0 && p.height < compactRows
+
+	var head []string
+	head = append(head, brand(title))
+	if !compact && status != "" {
+		head = append(head, p.statusCard())
+	}
+	overhead := 1 + 2 // title line + blank + keyboard bar
+	if len(head) > 1 {
+		overhead += lipgloss.Height(head[1]) // physical lines of the status card
+	}
+	footer := ""
+	if !compact && p.menu.footer != "" {
+		footer = truncated(p.menu.footer, p.width)
+		overhead += 2 // blank + footer line
+	}
+	page := p.height - overhead
+	if page < 1 {
+		page = 1
+	}
+	start, end := p.itemWindow(page)
+
+	var lines []string
+	for _, l := range head {
+		lines = append(lines, truncated(l, p.width))
+	}
+	lines = append(lines, p.renderRows(start, end, p.width)...)
+	if footer != "" {
+		lines = append(lines, "", style().Foreground(pal.dim).Render(footer))
+	}
+	lines = append(lines, "", p.keyboardBar())
+	return strings.Join(lines, "\n")
+}
+
+// itemWindow keeps the highlighted row visible within a page of rows, like
+// the Bash pager does.
+func (p *picker) itemWindow(page int) (start, end int) {
+	if page > len(p.ids) {
+		page = len(p.ids)
+	}
+	if p.sel >= len(p.ids) {
+		p.sel = len(p.ids) - 1
+	}
+	if p.sel < 0 {
+		p.sel = 0
+	}
+	start = 0
+	if p.sel >= page {
+		start = p.sel - page + 1
+	}
+	end = start + page
+	if end > len(p.ids) {
+		end = len(p.ids)
+	}
+	return start, end
 }
