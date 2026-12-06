@@ -10,7 +10,7 @@ case "$SCRIPT_SOURCE" in
     *) SCRIPT_SOURCE="$(readlink -f -- "$SCRIPT_SOURCE" 2>/dev/null || printf '%s' "$SCRIPT_SOURCE")" ;;
 esac
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" 2>/dev/null && pwd || pwd)"
-SCRIPT_VERSION="1.3.1"
+SCRIPT_VERSION="2.0.1"
 
 LANGUAGE="ru"
 export LANGUAGE
@@ -57,12 +57,13 @@ RUNTIME_FILES=(
 fetch_runtime_file() {
     local path="$1"
     local destination="$2"
+    local timeout="${3:-45}"
     local base
 
     mkdir -p "$(dirname "$destination")" || return 1
     for base in "$REPO_RAW_BASE" "$REPO_MIRROR_BASE"; do
         rm -f -- "$destination"
-        if curl -fsSL --connect-timeout 5 --max-time 45 "$base/$path" -o "$destination" &&
+        if curl -fsSL --connect-timeout 5 --max-time "$timeout" "$base/$path" -o "$destination" &&
             [[ -s "$destination" ]]; then
             if [[ "$path" == *.sh ]] && ! bash -n "$destination" >/dev/null 2>&1; then
                 continue
@@ -361,7 +362,7 @@ get_remote_script_version() {
     local temporary_file remote_version
 
     temporary_file="$(mktemp "${TMPDIR:-/tmp}/karenet-setup.version.XXXXXX")" || return 1
-    if ! fetch_runtime_file "setup.sh" "$temporary_file"; then
+    if ! fetch_runtime_file "setup.sh" "$temporary_file" "${1:-45}"; then
         rm -f -- "$temporary_file"
         return 1
     fi
@@ -415,7 +416,7 @@ uninstall_script() {
 }
 
 self_update_script() {
-    local restart_menu=0
+    local restart_menu=0 startup=0 version_timeout=45
     local stage_dir=""
     local backup_dir="${INSTALL_DIR}.rollback.$$"
     local remote_version=""
@@ -424,12 +425,19 @@ self_update_script() {
     if [[ "${1:-}" == "--restart-menu" ]]; then
         restart_menu=1
     fi
-    log "$(t updates_run)"
-    remote_version="$(get_remote_script_version)" || {
+    if [[ "${1:-}" == "--startup" ]]; then
+        restart_menu=1
+        startup=1
+        version_timeout=5
+    fi
+    remote_version="$(get_remote_script_version "$version_timeout")" || {
         error "$(t updates_fetch_failed)"
         return 1
     }
     if ! version_is_newer "$SCRIPT_VERSION" "$remote_version"; then
+        if (( startup )); then
+            return 0
+        fi
         if [[ "$remote_version" == "$SCRIPT_VERSION" ]]; then
             info "$(t updates_ok) ($remote_version)"
         else
@@ -437,6 +445,7 @@ self_update_script() {
         fi
         return 0
     fi
+    log "$(t updates_run)"
 
     stage_dir="$(mktemp -d "$(dirname "$INSTALL_DIR")/karenet-setup.stage.XXXXXX")" || {
         error "$(t updates_stage_failed)"
@@ -464,7 +473,11 @@ self_update_script() {
         return 0
     fi
 
-    chmod +x "$stage_dir/setup.sh"
+    if ! chmod +x "$stage_dir/setup.sh"; then
+        rm -rf -- "$stage_dir"
+        error "$(t updates_install_failed)"
+        return 1
+    fi
     if [[ -e "$INSTALL_DIR" ]]; then
         if ! mv -- "$INSTALL_DIR" "$backup_dir"; then
             rm -rf -- "$stage_dir"
@@ -496,7 +509,7 @@ self_update_script() {
     log "$(t updates_installed) $remote_version"
     if (( restart_menu )); then
         export LANGUAGE
-        exec "$INSTALL_DIR/setup.sh"
+        KARENET_SKIP_STARTUP_UPDATE=1 exec "$INSTALL_DIR/setup.sh"
     fi
 }
 
@@ -969,6 +982,11 @@ cli_firewall() {
 dispatch_cli() {
     local command="${1:-}"
     if (($# == 0)); then
+        if [[ "${KARENET_SKIP_STARTUP_UPDATE:-0}" == 1 ]]; then
+            unset KARENET_SKIP_STARTUP_UPDATE
+        else
+            self_update_script --startup || true
+        fi
         main
         return
     fi
