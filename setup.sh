@@ -10,7 +10,7 @@ case "$SCRIPT_SOURCE" in
     *) SCRIPT_SOURCE="$(readlink -f -- "$SCRIPT_SOURCE" 2>/dev/null || printf '%s' "$SCRIPT_SOURCE")" ;;
 esac
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" 2>/dev/null && pwd || pwd)"
-SCRIPT_VERSION="2.0.1"
+SCRIPT_VERSION="2.0.2"
 
 LANGUAGE="ru"
 export LANGUAGE
@@ -199,7 +199,7 @@ install_all() {
         setup_ds_guard || return 1
     fi
     setup_zsh || return 1
-    setup_nodejs || return 1
+    setup_bun || return 1
     setup_uv || return 1
     setup_docker || return 1
     setup_sysctl_hardening || return 1
@@ -285,7 +285,7 @@ selective_install() {
             10) setup_trafficguard || return 1 ;;
             23) setup_ds_guard || return 1 ;;
             11) setup_zsh || return 1 ;;
-            12) setup_nodejs || return 1 ;;
+            12) setup_bun || return 1 ;;
             13) setup_uv || return 1 ;;
             14) setup_docker || return 1 ;;
             15) setup_xanmod || return 1 ;;
@@ -680,11 +680,11 @@ show_menu() {
     menu_item 1 "$(t opt_server_settings) →" "$BRIGHT_GREEN"
     menu_item 2 "$(t opt_remnanode_settings) →" "$BRIGHT_GREEN"
     menu_item 3 "$(t opt_selfsteal_settings) →" "$BRIGHT_GREEN"
-    menu_item 7 "$(t opt_beszel_install)"
+    menu_item 4 "$(t opt_beszel_install)"
     menu_group category_quick
-    menu_item 4 "$(t opt_1)"
-    menu_item 5 "$(t opt_2)"
-    menu_item 6 "$(t opt_22)" "$YELLOW"
+    menu_item 5 "$(t opt_1)"
+    menu_item 6 "$(t opt_2)"
+    menu_item 7 "$(t opt_22)" "$YELLOW"
     menu_item 0 "$(t opt_0)"
     menu_footer="${GRAY}$(t quick_launch): ${BRIGHT_GREEN}setup-cli${RESET_COLOR}"
 }
@@ -741,7 +741,7 @@ server_settings_menu() {
             8) run_menu_action_and_pause setup_trafficguard || return 1 ;;
             9) run_menu_action_and_pause setup_ds_guard || return 1 ;;
             10) run_menu_action_and_pause setup_zsh || return 1 ;;
-            11) run_menu_action_and_pause setup_nodejs || return 1 ;;
+            11) run_menu_action_and_pause setup_bun || return 1 ;;
             12) run_menu_action_and_pause setup_uv || return 1 ;;
             13) run_menu_action_and_pause setup_docker || return 1 ;;
             14) run_menu_action_and_pause setup_xanmod || return 1 ;;
@@ -884,17 +884,17 @@ main() {
             1) server_settings_menu || continue ;;
             2) remnanode_settings_menu || continue ;;
             3) selfsteal_settings_menu || continue ;;
-            4)
+            4) run_menu_action_and_pause setup_beszel_agent || return 1 ;;
+            5)
                 run_menu_action_and_pause install_all || return 1
                 ;;
-            5)
+            6)
                 run_menu_action_and_pause selective_install || return 1
                 ;;
-            6)
+            7)
                 self_update_script --restart-menu || true
                 read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1
                 ;;
-            7) run_menu_action_and_pause setup_beszel_agent || return 1 ;;
             0) log "$(t exit_log)"; exit 0 ;;
             *) error "$(t invalid_choice)" || true; read -rp "${PROMPT_PREFIX} $(t press_enter)" || return 1 ;;
         esac

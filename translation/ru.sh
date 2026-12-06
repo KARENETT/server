@@ -54,7 +54,7 @@ translate_ru() {
         opt_10) echo "Установить защиту от сканеров (TrafficGuard)" ;;
         opt_10_installed) echo "Защита от сканеров уже установлена" ;;
         opt_11) echo "Установить и настроить ZSH + Oh My Zsh" ;;
-        opt_12) echo "Установить Node.js, Bun и PM2" ;;
+        opt_12) echo "Установить Bun" ;;
         opt_13) echo "Установить uv" ;;
         opt_14) echo "Установить Docker" ;;
         opt_15) echo "Установить ядро XanMod" ;;
@@ -256,11 +256,9 @@ translate_ru() {
         shell_switching) echo "Изменение оболочки по умолчанию на zsh..." ;;
         shell_already_zsh) echo "Оболочка уже установлена на zsh" ;;
         zsh_done) echo "ZSH и Oh My Zsh успешно настроены" ;;
-        node_title) echo "Установка Node.js, Bun и PM2" ;;
-        node_installing) echo "Установка Node.js..." ;;
-        node_pm2_yarn) echo "Установка PM2 и Yarn..." ;;
+        bun_present) echo "Bun уже установлен" ;;
         bun_installing) echo "Установка Bun..." ;;
-        node_done) echo "Node.js, Bun и PM2 установлены" ;;
+        bun_done) echo "Bun установлен" ;;
         docker_title) echo "Установка Docker" ;;
         docker_installing) echo "Установка Docker..." ;;
         docker_newgrp) echo "Доступ к Docker и Docker Compose открыт для всех пользователей" ;;
