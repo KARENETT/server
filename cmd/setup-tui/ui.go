@@ -7,6 +7,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
 
@@ -35,7 +36,7 @@ type palette struct {
 	warn     lipgloss.TerminalColor
 	bad      lipgloss.TerminalColor
 	key      lipgloss.TerminalColor // numbers, keyboard bar
-	ink      lipgloss.TerminalColor // text on accent background
+
 }
 
 var darkPal = palette{
@@ -186,6 +187,21 @@ type picker struct {
 	quit    bool
 	width   int
 	height  int
+	idWidth int
+	layout  menuLayout
+}
+
+// Cache only the current terminal size. Each row has at most four
+// variants (focused/unfocused and checked/unchecked).
+type menuLayout struct {
+	width, height             int
+	title, card, footer, keys string
+	rows                      map[rowState]string
+}
+
+type rowState struct {
+	index            int
+	focused, checked bool
 }
 
 // newPicker builds the model for menu m; the renderer must already be
@@ -195,6 +211,7 @@ func newPicker(m *menu) *picker {
 	for i, e := range m.items {
 		if e.id != "" {
 			p.sels = append(p.sels, i)
+			p.idWidth = max(p.idWidth, len(e.id))
 		}
 	}
 	if m.checklist {
@@ -289,6 +306,8 @@ func (p *picker) checklistKey(msg tea.KeyMsg) {
 	case tea.KeyRunes:
 		runes := string(msg.Runes)
 		switch runes {
+		case "c", "C", "с", "С":
+			clear(p.checked)
 		case "q":
 			p.stop(true)
 		case " ":
@@ -406,46 +425,40 @@ func truncated(s string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
-// renderRows draws the item window: group headings as standalone subdued
-// rows, selectable rows as `▸ 2 Настройки RemnaNode` with the numbers
-// aligned in a fixed column, protocol tones semantic, gold pointer on the
-// cursor row. In checklist mode the row shows the checkbox instead of the
-// number: `▸ ■` when checked, `□` when not. Without colors the pointer
-// alone marks the selection.
-func (p *picker) renderRows(start, end, width int) []string {
-	var out []string
-	for i := start; i < end; i++ {
-		e := p.menu.items[i]
-		if e.id == "" {
-			out = append(out, truncated(style().Bold(true).Foreground(pal.dim).Render(e.label), width))
-			continue
-		}
-		if p.menu.checklist {
-			out = append(out, truncated(p.checkRow(e.label, i), width))
-			continue
-		}
-		numCol := style().Foreground(pal.key).Render(e.id)
-		out = append(out, truncated(p.rowLabel(numCol, e.label, i), width))
+func (p *picker) row(i int) string {
+	key := rowState{i, i == p.sels[p.sel], p.checked[i]}
+	if line, ok := p.layout.rows[key]; ok {
+		return line
 	}
-	return out
-}
-
-// checkRow composes one checklist row: the pointer, then the checkbox
-// (■ checked, □ empty) left of the label, tones semantic as usual.
-func (p *picker) checkRow(text string, i int) string {
-	box := style().Foreground(pal.dim).Render("□")
-	if p.checked[i] {
-		box = style().Bold(true).Foreground(pal.accent).Render("■")
-	}
-	var pointer string
-	if i == p.sels[p.sel] {
-		pointer = style().Bold(true).Foreground(pal.accent).Render("▸")
-		text = style().Bold(true).Render(text)
+	e := p.menu.items[i]
+	var line string
+	if e.id == "" {
+		line = style().Bold(true).Foreground(pal.key).Render(e.label)
 	} else {
-		pointer = " "
-		text = p.toneStyle(p.menu.items[i].tone).Render(text)
+		marker := e.id
+		color := pal.key
+		if p.menu.checklist {
+			marker, color = "□", pal.dim
+			if key.checked {
+				marker, color = "■", pal.good
+			}
+		} else {
+			marker = strings.Repeat(" ", p.idWidth-len(marker)) + marker
+		}
+		label := p.toneStyle(e.tone)
+		if key.focused {
+			cursor := style().Bold(true).Foreground(pal.accent)
+			if colorize {
+				cursor = cursor.Reverse(true)
+			}
+			line = cursor.Render("▸ "+marker+" ") + label.Bold(true).Render(e.label)
+		} else {
+			line = "  " + style().Foreground(color).Render(marker) + " " + label.Render(e.label)
+		}
 	}
-	return pointer + " " + box + " " + text
+	line = ansi.Truncate(line, p.width, "…")
+	p.layout.rows[key] = line
+	return line
 }
 
 // toneStyle colors text per the protocol tone.
@@ -462,46 +475,45 @@ func (p *picker) toneStyle(tone string) lipgloss.Style {
 	return st
 }
 
-// rowLabel composes one selectable row: the pointer (a gold ▸ or a blank
-// cell), then the left-aligned number, then the text.
-func (p *picker) rowLabel(numCol, text string, i int) string {
-	e := p.menu.items[i]
-	var pointer string
-	if i == p.sels[p.sel] {
-		pointer = style().Bold(true).Foreground(pal.accent).Render("▸")
-	} else {
-		pointer = " "
-	}
-	if i == p.sels[p.sel] {
-		return pointer + " " + numCol + " " + style().Bold(true).Render(text)
-	}
-	textStyle := p.toneStyle(e.tone)
-	return pointer + " " + numCol + " " + textStyle.Render(text)
-}
-
-// keyboardBar renders the one-line keyboard bar: the Bash prompt, typed
-// digits or the no-such-item notice, then the key hints. Checklist mode
-// swaps the single-choice hints for toggle/apply ones.
+// Keep the action and cancel keys visible even on narrow terminals.
 func (p *picker) keyboardBar() string {
-	dim := style().Foreground(pal.dim)
-	bar := dim.Render(p.menu.prompt)
+	hints := "↑/↓ или номер · Enter — выбрать · Esc/q — выход"
+	short := "↑/↓  Enter выбор  Esc назад"
 	if p.menu.checklist {
-		return truncated(bar+" "+dim.Render("· ↑/↓ — курсор · Space — переключить · Enter — продолжить · Esc/q — отмена"), p.width)
-	}
-	if p.digits != "" {
-		if p.menu.hasID(p.digits) {
-			bar += " · " + style().Bold(true).Foreground(pal.accent).Render(p.digits)
-		} else {
-			bar += " · " + style().Foreground(pal.bad).Render("нет пункта "+p.digits)
+		hints = "↑↓ · Space — переключить · C снять все · Enter — продолжить · Esc/q — отмена"
+		short = "↑/↓  Пробел выбор  C снять все  Enter далее  Esc отмена"
+		if p.width < lipgloss.Width(short) {
+			short = "↑↓ Space C Enter Esc"
 		}
 	}
-	return truncated(bar+" "+dim.Render("· ↑/↓ или номер пункта · Enter — выбрать · Esc/q — выход"), p.width)
+	prefix := p.menu.prompt + " · "
+	if p.digits != "" {
+		prefix = p.digits + " · "
+		if !p.menu.hasID(p.digits) {
+			prefix = style().Foreground(pal.bad).Render("нет пункта "+p.digits) + " · "
+		}
+	}
+	if lipgloss.Width(prefix+hints) > p.width && p.digits == "" {
+		prefix = ""
+	}
+	if lipgloss.Width(prefix+hints) > p.width {
+		hints = short
+	}
+	keys := strings.Split(hints, " · ")
+	for i, hint := range keys {
+		key, action, _ := strings.Cut(hint, " ")
+		keys[i] = style().Bold(true).Foreground(pal.accent).Render(key)
+		if action != "" {
+			keys[i] += " " + style().Foreground(pal.key).Render(action)
+		}
+	}
+	return truncated(prefix+strings.Join(keys, style().Foreground(pal.dim).Render(" · ")), p.width)
 }
 
 // statusCard renders the status lines in a subtle rounded neutral card,
 // each line in its semantic color.
-func (p *picker) statusCard() string {
-	lines := strings.Split(p.menu.statusText(), "\n")
+func (p *picker) statusCard(status string) string {
+	lines := strings.Split(status, "\n")
 	var body []string
 	for _, l := range lines {
 		if strings.TrimSpace(l) == "" {
@@ -533,47 +545,102 @@ func (p *picker) statusCard() string {
 	return card.Render(strings.Join(body, "\n"))
 }
 
-// View renders the whole menu. Heights under 14 rows keep only the title
-// line, the item window and the keyboard bar; wide content is truncated to
-// the terminal width.
+func (p *picker) prepareLayout() {
+	title, status := p.menu.titleAndStatus()
+	l := menuLayout{width: p.width, height: p.height, rows: make(map[rowState]string)}
+	titleWidth := p.width
+	if p.menu.checklist {
+		titleWidth -= lipgloss.Width(fmt.Sprintf("  ·  Выбрано %d/%d", len(p.sels), len(p.sels)))
+	}
+	if lipgloss.Width(title) > titleWidth {
+		if _, section, ok := strings.Cut(title, " — "); ok {
+			title = section
+		}
+	}
+	l.title = brand(ansi.Truncate(title, p.width, "…"))
+	if p.height >= compactRows {
+		if status != "" && p.width > 4 {
+			card := p.statusCard(status)
+			if lipgloss.Height(card) <= p.height-6 {
+				l.card = card
+			}
+		}
+		if p.menu.footer != "" {
+			l.footer = style().Foreground(pal.dim).Render(truncated(p.menu.footer, p.width))
+		}
+	}
+	if p.digits == "" {
+		l.keys = p.keyboardBar()
+	}
+	p.layout = l
+}
+
 func (p *picker) View() string {
-	if p.width == 0 && p.height == 0 {
+	if p.width < 1 || p.height < 1 {
 		return ""
 	}
-	title, _ := p.menu.titleAndStatus()
-	status := p.menu.statusText()
-	compact := p.height > 0 && p.height < compactRows
+	if p.layout.width != p.width || p.layout.height != p.height {
+		p.prepareLayout()
+	}
+	l := &p.layout
+	if p.height == 1 {
+		return p.row(p.sels[p.sel])
+	}
+	title := l.title
+	if p.menu.checklist {
+		n := 0
+		for _, checked := range p.checked {
+			if checked {
+				n++
+			}
+		}
+		count := fmt.Sprintf("  ·  Выбрано %d/%d", n, len(p.sels))
+		space := p.width - lipgloss.Width(count)
+		if space > 0 {
 
-	var head []string
-	head = append(head, brand(title))
-	if !compact && status != "" {
-		head = append(head, p.statusCard())
+			title = ansi.Truncate(title, space, "…") + style().Foreground(pal.accent).Render(count)
+		}
 	}
-	overhead := 1 + 2 // title line + blank + keyboard bar
-	if len(head) > 1 {
-		overhead += lipgloss.Height(head[1]) // physical lines of the status card
+	lines := make([]string, 0, len(p.menu.items)+8)
+	page := p.height - 1 // reserve the last line for keyboard hints
+	if p.height >= 3 {
+		lines = append(lines, title)
+		page--
 	}
-	footer := ""
-	if !compact && p.menu.footer != "" {
-		footer = truncated(p.menu.footer, p.width)
-		overhead += 2 // blank + footer line
+	if l.card != "" {
+		lines = append(lines, l.card)
+		page -= lipgloss.Height(l.card)
 	}
-	page := p.height - overhead
-	if page < 1 {
-		page = 1
+	footer := l.footer
+	if footer != "" && page >= lipgloss.Height(footer)+3 {
+		page -= lipgloss.Height(footer) + 1
+	} else {
+		footer = ""
+	}
+	gap := page >= 7 && page != len(p.menu.items)
+	if gap {
+		page--
 	}
 	start, end := p.itemWindow(page)
-
-	var lines []string
-	for _, l := range head {
-		lines = append(lines, truncated(l, p.width))
+	extra := page - (end - start)
+	groups := len(p.menu.items) - len(p.sels)
+	for i := start; i < end; i++ {
+		if extra >= groups && p.menu.items[i].id == "" {
+			lines = append(lines, "")
+		}
+		lines = append(lines, p.row(i))
 	}
-	lines = append(lines, p.renderRows(start, end, p.width)...)
 	if footer != "" {
-		lines = append(lines, "", style().Foreground(pal.dim).Render(footer))
+		lines = append(lines, "", footer)
 	}
-	lines = append(lines, "", p.keyboardBar())
-	return strings.Join(lines, "\n")
+	if gap {
+		lines = append(lines, "")
+	}
+	keys := l.keys
+	if keys == "" || p.digits != "" {
+		keys = p.keyboardBar()
+	}
+	return strings.Join(append(lines, keys), "\n")
 }
 
 // itemWindow keeps the highlighted selectable row visible within a page of

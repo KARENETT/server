@@ -88,7 +88,7 @@ translate_ru() {
         selective_input) echo "Введите номера компонентов через пробел (0 — отмена):" ;;
         install_dirs_label) echo "Создать рабочие каталоги (~/projects, ~/scripts, ~/downloads, ~/backup)" ;;
         checklist_prompt) echo "Выберите компоненты" ;;
-        checklist_keys) echo "↑/↓ — перемещение · Пробел — отметить/снять · Enter — продолжить · Esc/q — отмена" ;;
+        checklist_keys) echo "↑/↓ курсор · Пробел выбор · C снять все · Enter продолжить · Esc отмена" ;;
         selective_empty) echo "Ничего не выбрано" ;;
         selective_invalid) echo "Пропущен некорректный пункт" ;;
         curl_not_found) echo "curl не найден" ;;

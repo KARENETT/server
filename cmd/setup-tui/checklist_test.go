@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // checklistPayload is the standard checklist: a group heading, required
@@ -198,5 +199,29 @@ func TestRegularPickerUnaffectedByChecklist(t *testing.T) {
 	}
 	if got := stripANSI(p.keyboardBar()); strings.Contains(got, "переключить") {
 		t.Errorf("regular keyboard bar must keep the single-choice hints: %q", got)
+	}
+}
+
+func TestChecklistClearAndResize(t *testing.T) {
+	p := openChecklist(t, checklistPayload())
+	if !strings.Contains(p.View(), "Выбрано 2/3") {
+		t.Fatal(p.View())
+	}
+	press(p, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("с")})
+	if !strings.Contains(p.View(), "Выбрано 0/3") || strings.Contains(p.View(), "■") {
+		t.Fatal(p.View())
+	}
+	press(p, tea.KeyMsg{Type: tea.KeyDown})
+	press(p, tea.KeyMsg{Type: tea.KeySpace})
+	for _, size := range []tea.WindowSizeMsg{{Width: 40, Height: 5}, {Width: 80, Height: 24}, {Width: 24, Height: 2}} {
+		press(p, size)
+		view := p.View()
+		if !strings.Contains(view, "▸ ■ Beszel") || lipgloss.Height(view) > size.Height || lipgloss.Width(view) > size.Width {
+			t.Fatal(view)
+		}
+	}
+	press(p, tea.KeyMsg{Type: tea.KeyEnter})
+	if p.choice != "4" {
+		t.Fatal(p.choice)
 	}
 }

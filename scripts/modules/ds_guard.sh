@@ -13,7 +13,7 @@ is_ds_guard_installed() {
 setup_ds_guard() {
     local tmp_dir ds_guard_bin
 
-    if ! confirm_yes_no "$(t ds_guard_confirm)" "no" "yes"; then
+    if [[ "${1:-}" != checklist ]] && ! confirm_yes_no "$(t ds_guard_confirm)" "no" "yes"; then
         warning "$(t remote_install_cancelled)"
         return 0
     fi

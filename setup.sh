@@ -10,7 +10,7 @@ case "$SCRIPT_SOURCE" in
     *) SCRIPT_SOURCE="$(readlink -f -- "$SCRIPT_SOURCE" 2>/dev/null || printf '%s' "$SCRIPT_SOURCE")" ;;
 esac
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" 2>/dev/null && pwd || pwd)"
-SCRIPT_VERSION="2.3.3"
+SCRIPT_VERSION="2.4.0"
 
 LANGUAGE="ru"
 export LANGUAGE
@@ -79,13 +79,22 @@ fetch_runtime_file() {
 
 download_runtime_files() {
     local target_dir="$1"
-    local file
-
-    for file in "${RUNTIME_FILES[@]}"; do
-        if ! fetch_runtime_file "$file" "$target_dir/$file"; then
-            echo "[ОШИБКА] Не удалось скачать или проверить: $file"
-            return 1
-        fi
+    local file first i failed=0
+    local -a pids
+    # Дожидаемся всей группы до очистки временного каталога при ошибке.
+    for ((first=0; first<${#RUNTIME_FILES[@]}; first+=6)); do
+        pids=()
+        for file in "${RUNTIME_FILES[@]:first:6}"; do
+            fetch_runtime_file "$file" "$target_dir/$file" &
+            pids+=("$!")
+        done
+        for i in "${!pids[@]}"; do
+            if ! wait "${pids[i]}"; then
+                echo "[ОШИБКА] Не удалось скачать или проверить: ${RUNTIME_FILES[first+i]}"
+                failed=1
+            fi
+        done
+        if ((failed)); then return 1; fi
     done
 }
 
@@ -203,13 +212,8 @@ component_group_key() {
     esac
 }
 
-# Чек-лист: normal — включено изначально, accent — выключено (Beszel).
-component_tone() {
-    if [[ "$1" == "18" ]]; then
-        printf '%s' accent
-    else
-        printf '%s' normal
-    fi
+component_optional() {
+    [[ "$1" == 18 || "$1" == 23 ]]
 }
 
 component_needs_internet() {
@@ -251,7 +255,7 @@ component_task() {
             if is_ds_guard_installed; then
                 info "$(t opt_23_installed)"
             else
-                setup_ds_guard
+                setup_ds_guard "$mode"
             fi
             ;;
         11) setup_zsh ;;
@@ -324,7 +328,7 @@ install_all() {
 }
 
 
-# Заполняет menu_intro, menu_footer, checklist_prompt и массивы пунктов
+# Заполняет checklist_prompt и массивы пунктов
 # чек-листа (menu_ids/menu_labels/menu_colors) из общего списка компонентов.
 build_component_checklist() {
     local id key group=""
@@ -335,26 +339,24 @@ build_component_checklist() {
             group="$key"
             menu_group "$key"
         fi
-        if [[ "$id" == "18" ]]; then
-            menu_item 18 "$(t opt_beszel_install)" "$ACCENT"
+        if component_optional "$id"; then
+            menu_item "$id" "$(component_label "$id")" "$ACCENT"
         else
             menu_item "$id" "$(component_label "$id")"
         fi
     done
     checklist_prompt="$(t checklist_prompt)"
-    menu_footer="${GRAY}$(t checklist_keys)${NC}"
 }
 
 # Выборочная установка: чек-лист со стрелками/пробелом (TUI-пикер, затем
 # Bash-резерв), в неинтерактивном режиме — ввод номеров того же списка.
 selective_install() {
     local picked line id selected="" interactive=0
-    local menu_intro menu_footer checklist_prompt
+    local menu_intro checklist_prompt
     local -a menu_ids=() menu_labels=() menu_colors=()
     local -A want=()
 
     menu_intro="$(menu_frame "KARENET · v${SCRIPT_VERSION} — $(t selective_title)")"
-    menu_footer=""
     if [[ -t 0 && -t 1 && -n "${TERM:-}" && "$TERM" != dumb ]]; then
         interactive=1
         ensure_tui_picker || true
@@ -398,12 +400,13 @@ pick_install_components() {
         if [[ -n "$TUI_PICKER" && "${KARENET_NO_TUI:-}" != 1 ]] &&
             out="$(
                 {
-                    printf '%s\0' "$menu_intro" "$checklist_prompt" "$menu_footer"
+                    printf '%s\0' "$menu_intro" "$checklist_prompt" ""
                     for i in "${!menu_ids[@]}"; do
                         if [[ -z "${menu_ids[i]}" ]]; then
                             printf '\0%s\0normal\0' "${menu_labels[i]}"
                         else
-                            tone="$(component_tone "${menu_ids[i]}")"
+                            tone=normal
+                            if component_optional "${menu_ids[i]}"; then tone=accent; fi
                             printf '%s\0%s\0%s\0' "${menu_ids[i]}" "${menu_labels[i]}" "$tone"
                         fi
                     done
@@ -434,7 +437,7 @@ bash_component_checklist() (
             row_group+=(1); row_id+=(''); row_label+=("${menu_labels[i]}"); row_checked+=(0)
         else
             row_group+=(0); row_id+=("${menu_ids[i]}"); row_label+=("${menu_labels[i]}")
-            if [[ "${menu_ids[i]}" == "18" ]]; then
+            if component_optional "${menu_ids[i]}"; then
                 row_checked+=(0)
             else
                 row_checked+=(1)
@@ -491,6 +494,9 @@ bash_component_checklist() (
             ' ')
                 i="${selectable[pos]}"
                 row_checked[i]=$((1 - row_checked[i]))
+                ;;
+            c|C|с|С)
+                for i in "${selectable[@]}"; do row_checked[i]=0; done
                 ;;
             $'\e')
                 IFS= read -rsn2 -t 0.15 tail || return 2
@@ -932,36 +938,26 @@ menu_pick() {
     done
 }
 
-menu_container_state() {
-    local container="$1" docker_available="${2:-0}" state
-
-    if [[ "$docker_available" != "1" ]]; then
-        printf 'unavailable'
-        return 0
-    fi
-
-    if ! state="$(docker inspect --format '{{.State.Status}}' "$container" 2>/dev/null)"; then
-        printf 'missing'
-        return 0
-    fi
-
-    if [[ "$state" == "running" ]]; then
-        printf 'running'
-    else
-        printf 'stopped'
-    fi
-}
-
 show_menu() {
-    local docker_available=1
-
-    if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
-        docker_available=0
+    local snapshot name state
+    local -A states=([remnanode]=unavailable [caddy]=unavailable [nginx]=unavailable)
+    if command -v docker >/dev/null 2>&1 &&
+        snapshot="$(docker ps -a --format '{{.Names}} {{.State}}' 2>/dev/null)"; then
+        states=([remnanode]=missing [caddy]=missing [nginx]=missing)
+        while IFS=' ' read -r name state; do
+            case "$name" in
+                remnanode|caddy|nginx)
+                    if [[ "$state" == running ]]; then states[$name]=running; else states[$name]=stopped; fi
+                    ;;
+            esac
+        done <<< "$snapshot"
     fi
-    menu_intro="$(menu_frame "KARENET · v${SCRIPT_VERSION} — $(t main_menu_title)" \
-        "$(printf '%-12s %s' "$(t status_remnanode_label)" "$(t "status_$(menu_container_state remnanode "$docker_available")")")" \
-        "$(printf '%-12s %s' "$(t status_caddy_label)" "$(t "status_$(menu_container_state caddy "$docker_available")")")" \
-        "$(printf '%-12s %s' "$(t status_nginx_label)" "$(t "status_$(menu_container_state nginx "$docker_available")")")")"
+    local -a statuses=()
+    for name in remnanode caddy nginx; do
+        printf -v state '%-12s %s' "$(t "status_${name}_label")" "$(t "status_${states[$name]}")"
+        statuses+=("$state")
+    done
+    menu_intro="$(menu_frame "KARENET · v${SCRIPT_VERSION} — $(t main_menu_title)" "${statuses[@]}")"
     menu_group category_services
     menu_item 1 "$(t opt_server_settings)" "$ACCENT"
     menu_item 2 "$(t opt_remnanode_settings)" "$ACCENT"
