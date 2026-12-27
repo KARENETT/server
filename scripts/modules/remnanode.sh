@@ -36,7 +36,7 @@ services:
     environment:
       NODE_PORT: "${NODE_PORT:-30100}"
       SECRET_KEY: "${SECRET_KEY:?Set SECRET_KEY in /opt/remnanode/.env}"
-      CUSTOM_CORE_URL: "https://github.com/MakostaDev/UwuRay/releases/latest/download/Xray-linux-64"
+      CUSTOM_CORE_URL: "https://github.com/Jolymmiles/Xray-core/releases/latest/download/Xray-linux-64"
     volumes:
       - /var/log/remnanode:/var/log/remnanode
       - /dev/shm:/dev/shm
